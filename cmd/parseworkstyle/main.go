@@ -14,6 +14,7 @@ import (
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/joho/godotenv"
 )
 
 type rawRow struct {
@@ -25,6 +26,7 @@ type rawRow struct {
 }
 
 func main() {
+	_ = godotenv.Load()
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL == "" {
 		fmt.Fprintln(os.Stderr, "usage: DATABASE_URL=... parseworkstyle")

@@ -41,6 +41,7 @@ schedule → load config → for each enabled adapter:
 ```text
 cmd/ingest/                 CLI: migrate | validate-config | ingest
 cmd/loadworkstyle/          CLI: stage raw slash-command/prompt history lines (no token/cost data)
+cmd/parseworkstyle/         CLI: parse staged workstyle rows into typed tables (idempotent)
 cmd/dashboard/              Local HTTP UI + JSON API
 internal/
   config/                   env loading
@@ -68,7 +69,8 @@ deploy/systemd/             user timer + oneshot service
 | `model_cost_aliases` | Display / vendor labels → `model_key` |
 | `schema_migrations` | Applied migration filenames |
 | `burn_duplicate_groups` / `burn_duplicate_members` | Recomputed wholesale every ingest run (`internal/dedup`); groups likely-duplicate snapshots, marks one canonical |
-| `raw_workstyle_logs` | Raw slash-command/prompt history lines, staged as-is by `cmd/loadworkstyle`; parsing deferred |
+| `raw_workstyle_logs` | Raw slash-command/prompt history lines, staged as-is by `cmd/loadworkstyle` |
+| `workstyle_command_history` / `workstyle_prompt_history` / `workstyle_session_index` / `workstyle_caveman_savings` / `workstyle_job_events` | Typed tables parsed from `raw_workstyle_logs` by `cmd/parseworkstyle`, one row per raw row (session index deduped by `(host_id, session_id)`) |
 
 View **`v_burn_usage_rated`**: joins each snapshot to the rate row covering `COALESCE(last_event_at, started_at, ingested_at)` → `rated_cost_usd`. Full catalog / cache-window / accuracy notes: [cost-and-accuracy.md](cost-and-accuracy.md). `provider_cost` stays vendor-reported.
 

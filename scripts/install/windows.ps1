@@ -60,6 +60,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Ingest build failed.' }
     go build -o (Join-Path $BinDir 'token-usage-loadworkstyle.exe') ./cmd/loadworkstyle
     if ($LASTEXITCODE -ne 0) { throw 'Loadworkstyle build failed.' }
+    go build -o (Join-Path $BinDir 'token-usage-parseworkstyle.exe') ./cmd/parseworkstyle
+    if ($LASTEXITCODE -ne 0) { throw 'Parseworkstyle build failed.' }
     go build -o (Join-Path $BinDir 'token-usage-dashboard.exe') ./cmd/dashboard
     if ($LASTEXITCODE -ne 0) { throw 'Dashboard build failed.' }
 } finally {
@@ -70,6 +72,7 @@ Write-Host "  built binaries in $BinDir"
 Write-Step '5/6 Validate + migrate + first ingest'
 $IngestExe = Join-Path $BinDir 'token-usage-ingest.exe'
 $LoadworkstyleExe = Join-Path $BinDir 'token-usage-loadworkstyle.exe'
+$ParseworkstyleExe = Join-Path $BinDir 'token-usage-parseworkstyle.exe'
 $WorkstyleArgs = @(
     "claude_history=$env:USERPROFILE\.claude\history.jsonl"
     "claude_caveman_history=$env:USERPROFILE\.claude\.caveman-history.jsonl"
@@ -86,6 +89,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'First ingest failed.' }
     & $LoadworkstyleExe @WorkstyleArgs
     if ($LASTEXITCODE -ne 0) { throw 'First workstyle-log load failed.' }
+    & $ParseworkstyleExe
+    if ($LASTEXITCODE -ne 0) { throw 'First workstyle-log parse failed.' }
 } finally {
     Pop-Location
 }
@@ -95,13 +100,14 @@ $Reply = Read-Host '  install Scheduled Task for ingest (every 30m)? [Y/n]'
 if ($Reply -notmatch '^[nN]') {
     $IngestAction = New-ScheduledTaskAction -Execute $IngestExe -Argument 'ingest' -WorkingDirectory $RepoDir
     $WorkstyleAction = New-ScheduledTaskAction -Execute $LoadworkstyleExe -Argument ($WorkstyleArgs -join ' ') -WorkingDirectory $RepoDir
+    $ParseAction = New-ScheduledTaskAction -Execute $ParseworkstyleExe -WorkingDirectory $RepoDir
     $Trigger = New-ScheduledTaskTrigger -Daily -At 12am
     $Repetition = (New-ScheduledTaskTrigger -Once -At (Get-Date) `
         -RepetitionInterval (New-TimeSpan -Minutes 30) `
         -RepetitionDuration (New-TimeSpan -Days 3650)).Repetition
     $Trigger.Repetition = $Repetition
     $Settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew
-    Register-ScheduledTask -TaskName 'Token Usage Ingest' -Action $IngestAction, $WorkstyleAction -Trigger $Trigger `
+    Register-ScheduledTask -TaskName 'Token Usage Ingest' -Action $IngestAction, $WorkstyleAction, $ParseAction -Trigger $Trigger `
         -Settings $Settings -RunLevel Limited -Force `
         -Description 'Collects local AI token usage every 30 minutes' | Out-Null
     Start-ScheduledTask -TaskName 'Token Usage Ingest'
@@ -124,5 +130,6 @@ if ($Reply -match '^[yY]') {
 Write-Host 'Done.' -ForegroundColor Cyan
 Write-Host "  ingest:        $IngestExe ingest"
 Write-Host "  loadworkstyle: $LoadworkstyleExe"
+Write-Host "  parseworkstyle: $ParseworkstyleExe"
 Write-Host "  dashboard:     $(Join-Path $BinDir 'token-usage-dashboard.exe')"
 Write-Host "  config:    $EnvFile"

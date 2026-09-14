@@ -13,6 +13,7 @@ import (
 	"os"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/joho/godotenv"
 )
 
 type file struct {
@@ -21,6 +22,7 @@ type file struct {
 }
 
 func main() {
+	_ = godotenv.Load()
 	dbURL := os.Getenv("DATABASE_URL")
 	hostID := os.Getenv("HOST_ID")
 	if dbURL == "" || hostID == "" {

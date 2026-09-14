@@ -36,6 +36,7 @@ Default discovery on macOS checks the same `~/.claude`, `~/.codex`, and
 ```bash
 go build -o "$HOME/.local/bin/token-usage-ingest" ./cmd/ingest
 go build -o "$HOME/.local/bin/token-usage-loadworkstyle" ./cmd/loadworkstyle
+go build -o "$HOME/.local/bin/token-usage-parseworkstyle" ./cmd/parseworkstyle
 go build -o "$HOME/.local/bin/token-usage-dashboard" ./cmd/dashboard
 ~/.local/bin/token-usage-ingest validate-config
 ~/.local/bin/token-usage-ingest migrate
@@ -45,12 +46,13 @@ go build -o "$HOME/.local/bin/token-usage-dashboard" ./cmd/dashboard
   claude_caveman_history=$HOME/.claude/.caveman-history.jsonl \
   codex_history=$HOME/.codex/history.jsonl \
   codex_session_index=$HOME/.codex/session_index.jsonl
+~/.local/bin/token-usage-parseworkstyle
 ```
 
 `token-usage-loadworkstyle` loads raw slash-command and prompt history (no
-token/cost data) into a staging table for later analysis. It shares
-`DATABASE_URL` and `HOST_ID` from `.env`; parsing into structured fields is
-not implemented yet.
+token/cost data) into a staging table; `token-usage-parseworkstyle` then
+parses those staged rows into typed tables for analysis. Both share
+`DATABASE_URL` and `HOST_ID` from `.env`.
 
 The manual ingest should finish with `errors=0` before installing the agent.
 
@@ -70,6 +72,7 @@ set -e
   claude_caveman_history="$HOME/.claude/.caveman-history.jsonl" \
   codex_history="$HOME/.codex/history.jsonl" \
   codex_session_index="$HOME/.codex/session_index.jsonl"
+"$HOME/.local/bin/token-usage-parseworkstyle"
 ```
 
 ```bash
@@ -107,9 +110,8 @@ Create `~/Library/LaunchAgents/com.example.token-usage-ingest.plist`. Replace
 
 `StartInterval` is in seconds; `1800` is 30 minutes. `token-usage-loadworkstyle`
 loads raw slash-command and prompt history (no token/cost data) into a staging
-table for later analysis; it shares `DATABASE_URL` and `HOST_ID` from `.env`
-via the working directory, and parsing into structured fields is not
-implemented yet.
+table, and `token-usage-parseworkstyle` parses those rows into typed tables;
+both share `DATABASE_URL` and `HOST_ID` from `.env` via the working directory.
 
 Validate, enable, and test it:
 

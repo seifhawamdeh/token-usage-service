@@ -136,6 +136,7 @@ The supplied `.env.example` enables all adapters; narrow that list during setup.
 | `go run ./cmd/ingest ingest` | Run one ingestion pass |
 | `go run ./cmd/ingest ingest --force` | Reprocess sources regardless of checkpoints |
 | `go run ./cmd/loadworkstyle <kind>=<path> ...` | Load raw slash-command/prompt history lines into `raw_workstyle_logs` for later analysis (no token/cost data) |
+| `go run ./cmd/parseworkstyle` | Parse staged `raw_workstyle_logs` rows into typed tables (idempotent) |
 
 To install a local executable:
 
@@ -143,12 +144,14 @@ To install a local executable:
 mkdir -p ~/.local/bin
 go build -o ~/.local/bin/token-usage-ingest ./cmd/ingest
 go build -o ~/.local/bin/token-usage-loadworkstyle ./cmd/loadworkstyle
+go build -o ~/.local/bin/token-usage-parseworkstyle ./cmd/parseworkstyle
 ~/.local/bin/token-usage-ingest ingest
 ~/.local/bin/token-usage-loadworkstyle \
   claude_history=~/.claude/history.jsonl \
   claude_caveman_history=~/.claude/.caveman-history.jsonl \
   codex_history=~/.codex/history.jsonl \
   codex_session_index=~/.codex/session_index.jsonl
+~/.local/bin/token-usage-parseworkstyle
 ```
 
 Run from the directory containing `.env`, or supply configuration through environment variables.
@@ -169,7 +172,8 @@ The summary reports scanned, unchanged, parsed, upserted, skipped, deferred, and
 | `model_costs` | USD-per-1M-token rate card by `model_key` with dated `[effective_from, effective_to)` periods |
 | `model_cost_aliases` | Vendor/display labels → `model_key` |
 | `burn_duplicate_groups` / `burn_duplicate_members` | Recomputed on every ingest: groups of likely-duplicate snapshots and which one is canonical |
-| `raw_workstyle_logs` | Raw slash-command and prompt history lines (no token/cost data), staged for future parsing into work-pattern analytics |
+| `raw_workstyle_logs` | Raw slash-command and prompt history lines (no token/cost data), staged by `cmd/loadworkstyle` |
+| `workstyle_command_history` / `workstyle_prompt_history` / `workstyle_session_index` / `workstyle_caveman_savings` / `workstyle_job_events` | Typed work-pattern tables parsed from `raw_workstyle_logs` by `cmd/parseworkstyle`; surfaced on the dashboard's Workstyle tab |
 
 Query **`v_burn_usage_rated`** for snapshots plus `rated_cost_usd`. Details: catalog periods, Anthropic 5m/1h cache windows, long-context tiers, and accuracy bands — [cost and accuracy](docs/cost-and-accuracy.md).
 

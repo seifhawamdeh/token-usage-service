@@ -72,9 +72,11 @@ step_build() {
   mkdir -p "$BIN_DIR"
   (cd "$REPO_DIR" && go build -o "$BIN_DIR/token-usage-ingest" ./cmd/ingest)
   (cd "$REPO_DIR" && go build -o "$BIN_DIR/token-usage-loadworkstyle" ./cmd/loadworkstyle)
+  (cd "$REPO_DIR" && go build -o "$BIN_DIR/token-usage-parseworkstyle" ./cmd/parseworkstyle)
   (cd "$REPO_DIR" && go build -o "$BIN_DIR/token-usage-dashboard" ./cmd/dashboard)
   info "built $BIN_DIR/token-usage-ingest"
   info "built $BIN_DIR/token-usage-loadworkstyle"
+  info "built $BIN_DIR/token-usage-parseworkstyle"
   info "built $BIN_DIR/token-usage-dashboard"
 }
 
@@ -88,13 +90,14 @@ step_migrate() {
     claude_caveman_history="$HOME/.claude/.caveman-history.jsonl" \
     codex_history="$HOME/.codex/history.jsonl" \
     codex_session_index="$HOME/.codex/session_index.jsonl")
+  (cd "$REPO_DIR" && "$BIN_DIR/token-usage-parseworkstyle")
 }
 
 step_services() {
   bold "6/6 Scheduling"
   if ! require_cmd systemctl; then
     info "no systemd; add this to crontab -e instead:"
-    info "*/30 * * * * cd $REPO_DIR && $BIN_DIR/token-usage-ingest ingest && $BIN_DIR/token-usage-loadworkstyle claude_history=\$HOME/.claude/history.jsonl claude_caveman_history=\$HOME/.claude/.caveman-history.jsonl codex_history=\$HOME/.codex/history.jsonl codex_session_index=\$HOME/.codex/session_index.jsonl"
+    info "*/30 * * * * cd $REPO_DIR && $BIN_DIR/token-usage-ingest ingest && $BIN_DIR/token-usage-loadworkstyle claude_history=\$HOME/.claude/history.jsonl claude_caveman_history=\$HOME/.claude/.caveman-history.jsonl codex_history=\$HOME/.codex/history.jsonl codex_session_index=\$HOME/.codex/session_index.jsonl && $BIN_DIR/token-usage-parseworkstyle"
     return
   fi
 
@@ -132,5 +135,6 @@ step_services
 bold "Done."
 info "ingest:      $BIN_DIR/token-usage-ingest ingest"
 info "loadworkstyle: $BIN_DIR/token-usage-loadworkstyle"
+info "parseworkstyle: $BIN_DIR/token-usage-parseworkstyle"
 info "dashboard:   $BIN_DIR/token-usage-dashboard"
 info "config:    $ENV_FILE"

@@ -74,6 +74,7 @@ step_build() {
   mkdir -p "$BIN_DIR"
   (cd "$REPO_DIR" && go build -o "$BIN_DIR/token-usage-ingest" ./cmd/ingest)
   (cd "$REPO_DIR" && go build -o "$BIN_DIR/token-usage-loadworkstyle" ./cmd/loadworkstyle)
+  (cd "$REPO_DIR" && go build -o "$BIN_DIR/token-usage-parseworkstyle" ./cmd/parseworkstyle)
   (cd "$REPO_DIR" && go build -o "$BIN_DIR/token-usage-dashboard" ./cmd/dashboard)
   info "built binaries in $BIN_DIR"
 }
@@ -88,6 +89,7 @@ step_migrate() {
     claude_caveman_history="$HOME/.claude/.caveman-history.jsonl" \
     codex_history="$HOME/.codex/history.jsonl" \
     codex_session_index="$HOME/.codex/session_index.jsonl")
+  (cd "$REPO_DIR" && "$BIN_DIR/token-usage-parseworkstyle")
 }
 
 unload_agent() {
@@ -111,6 +113,7 @@ set -e
   claude_caveman_history="\$HOME/.claude/.caveman-history.jsonl" \\
   codex_history="\$HOME/.codex/history.jsonl" \\
   codex_session_index="\$HOME/.codex/session_index.jsonl"
+"$BIN_DIR/token-usage-parseworkstyle"
 EOF
   chmod +x "$run_script"
   run_xml="$(xml_escape "$run_script")"
@@ -169,5 +172,6 @@ step_services
 bold "Done."
 info "ingest:      $BIN_DIR/token-usage-ingest ingest"
 info "loadworkstyle: $BIN_DIR/token-usage-loadworkstyle"
+info "parseworkstyle: $BIN_DIR/token-usage-parseworkstyle"
 info "dashboard:   $BIN_DIR/token-usage-dashboard"
 info "config:    $ENV_FILE"
