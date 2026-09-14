@@ -13,6 +13,7 @@ coverage.out
 /dashboard
 /ingest
 /loadworkstyle
+/parseworkstyle
 node_modules/
 
 # Local DB backups (may contain real usage/session data)
