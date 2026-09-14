@@ -253,6 +253,8 @@ func (a *API) Summary(w http.ResponseWriter, r *http.Request) {
 			COALESCE(sum(tokens_cache_write), 0),
 			COALESCE(sum(tokens_cache_write_5m), 0),
 			COALESCE(sum(tokens_cache_write_1h), 0),
+			COALESCE(sum(tokens_reasoning), 0),
+			COALESCE(sum(tokens_total), 0),
 			COALESCE(sum(rated_cost_usd), 0),
 			COALESCE(sum(provider_cost), 0),
 			count(rated_cost_usd)::bigint,
@@ -265,11 +267,12 @@ func (a *API) Summary(w http.ResponseWriter, r *http.Request) {
 	var (
 		sources, nonCursor            int64
 		in, outTok, cr, cw, cw5, cw1h int64
+		reasoning, total              int64
 		rated, provider               float64
 		ratedRows                     int64
 		minAt, maxAt                  sql.NullTime
 	)
-	if err := row.Scan(&sources, &nonCursor, &in, &outTok, &cr, &cw, &cw5, &cw1h, &rated, &provider, &ratedRows, &minAt, &maxAt); err != nil {
+	if err := row.Scan(&sources, &nonCursor, &in, &outTok, &cr, &cw, &cw5, &cw1h, &reasoning, &total, &rated, &provider, &ratedRows, &minAt, &maxAt); err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
@@ -282,6 +285,8 @@ func (a *API) Summary(w http.ResponseWriter, r *http.Request) {
 		"tokens_cache_write":      cw,
 		"tokens_cache_write_5m":   cw5,
 		"tokens_cache_write_1h":   cw1h,
+		"tokens_reasoning":        reasoning,
+		"tokens_total":            total,
 		"rated_cost_usd":          rated,
 		"provider_cost_sum":       provider,
 		"sources_with_rated_cost": ratedRows,
@@ -342,6 +347,8 @@ func (a *API) ByModel(w http.ResponseWriter, r *http.Request) {
 			count(*)::bigint,
 			COALESCE(sum(tokens_input), 0),
 			COALESCE(sum(tokens_output), 0),
+			COALESCE(sum(tokens_reasoning), 0),
+			COALESCE(sum(tokens_total), 0),
 			COALESCE(sum(rated_cost_usd), 0)
 		FROM v_burn_usage_rated
 		WHERE ($1 = '' OR host_id = $1)
@@ -358,15 +365,59 @@ func (a *API) ByModel(w http.ResponseWriter, r *http.Request) {
 	out := []map[string]any{}
 	for rows.Next() {
 		var model, vendor string
-		var n, in, outTok int64
+		var n, in, outTok, reasoning, total int64
 		var rated float64
-		if err := rows.Scan(&model, &vendor, &n, &in, &outTok, &rated); err != nil {
+		if err := rows.Scan(&model, &vendor, &n, &in, &outTok, &reasoning, &total, &rated); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
 		out = append(out, map[string]any{
 			"model": model, "vendor": vendor, "sources": n,
-			"tokens_input": in, "tokens_output": outTok, "rated_cost_usd": rated,
+			"tokens_input": in, "tokens_output": outTok,
+			"tokens_reasoning": reasoning, "tokens_total": total,
+			"rated_cost_usd": rated,
+		})
+	}
+	writeJSON(w, 200, out)
+}
+
+func (a *API) ByBillingRegime(w http.ResponseWriter, r *http.Request) {
+	machine := r.URL.Query().Get("machine")
+	project := r.URL.Query().Get("project")
+	rows, err := a.DB.QueryContext(r.Context(), `
+		SELECT
+			COALESCE(NULLIF(billing_regime, ''), '(unknown)') AS regime,
+			COALESCE(NULLIF(model_provider, ''), '(unknown)') AS provider,
+			vendor,
+			count(*)::bigint,
+			COALESCE(sum(tokens_input), 0),
+			COALESCE(sum(tokens_output), 0),
+			COALESCE(sum(tokens_reasoning), 0),
+			COALESCE(sum(rated_cost_usd), 0)
+		FROM v_burn_usage_rated
+		WHERE ($1 = '' OR host_id = $1)
+		  AND ($2 = '' OR COALESCE(project, '(unmapped)') = $2)
+		GROUP BY 1, 2, 3
+		ORDER BY COALESCE(sum(rated_cost_usd), 0) DESC
+	`, machine, project)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var regime, provider, vendor string
+		var n, in, outTok, reasoning int64
+		var rated float64
+		if err := rows.Scan(&regime, &provider, &vendor, &n, &in, &outTok, &reasoning, &rated); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		out = append(out, map[string]any{
+			"billing_regime": regime, "model_provider": provider, "vendor": vendor,
+			"sources": n, "tokens_input": in, "tokens_output": outTok,
+			"tokens_reasoning": reasoning, "rated_cost_usd": rated,
 		})
 	}
 	writeJSON(w, 200, out)
@@ -427,7 +478,10 @@ func (a *API) Snapshots(w http.ResponseWriter, r *http.Request) {
 			tokens_input, tokens_output, tokens_cache_read, tokens_cache_write,
 			tokens_cache_write_5m, tokens_cache_write_1h,
 			rated_cost_usd, provider_cost, last_event_at, started_at, ingested_at, COALESCE(project, '(unmapped)'),
-			NOT is_canonical, duplicate_basis, duplicate_confidence
+			NOT is_canonical, duplicate_basis, duplicate_confidence,
+			COALESCE(tokens_reasoning, 0), COALESCE(tokens_total, 0),
+			COALESCE(billing_regime, ''), COALESCE(model_provider, ''),
+			COALESCE(array_to_string(models, ','), '')
 		FROM v_burn_usage_rated
 		WHERE ($1 = '' OR host_id = $1)
 		  AND ($2 = '' OR vendor = $2)
@@ -456,9 +510,11 @@ func (a *API) Snapshots(w http.ResponseWriter, r *http.Request) {
 			isDuplicate                            bool
 			dupBasis                               sql.NullString
 			dupConfidence                          sql.NullFloat64
+			reasoning, total                       int64
+			billingRegime, modelProvider, modelsCsv string
 		)
 		if err := rows.Scan(&id, &machine, &vendor, &model, &path, &in, &outTok, &cr, &cw, &cw5, &cw1h, &rated, &pcost, &lastAt, &startAt, &ingestedAt, &proj,
-			&isDuplicate, &dupBasis, &dupConfidence); err != nil {
+			&isDuplicate, &dupBasis, &dupConfidence, &reasoning, &total, &billingRegime, &modelProvider, &modelsCsv); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
@@ -470,6 +526,8 @@ func (a *API) Snapshots(w http.ResponseWriter, r *http.Request) {
 			"rated_cost_usd": nullFloat(rated), "provider_cost": nullFloat(pcost),
 			"last_event_at": nullTime(lastAt), "started_at": nullTime(startAt), "ingested_at": ingestedAt,
 			"is_duplicate": isDuplicate, "duplicate_basis": nullString(dupBasis), "duplicate_confidence": nullFloat(dupConfidence),
+			"tokens_reasoning": reasoning, "tokens_total": total,
+			"billing_regime": billingRegime, "model_provider": modelProvider, "models_csv": modelsCsv,
 		})
 	}
 	writeJSON(w, 200, out)
@@ -484,7 +542,9 @@ func (a *API) Ledger(w http.ResponseWriter, r *http.Request) {
 	rows, err := a.DB.QueryContext(r.Context(), `
 		SELECT l.id, l.host_id, l.vendor, COALESCE(l.model, ''), l.source_path,
 			COALESCE(proj_rem.project, proj_cwd.project, '(unmapped)'), l.occurred_at,
-			l.delta_tokens_input, l.delta_tokens_output, l.delta_rated_cost_usd
+			l.delta_tokens_input, l.delta_tokens_output, l.delta_rated_cost_usd,
+			l.delta_tokens_cache_read, l.delta_tokens_cache_write, l.delta_tokens_cache_write_5m,
+			l.delta_tokens_cache_write_1h, l.delta_tokens_reasoning
 		FROM burn_usage_ledger l
 		LEFT JOIN path_remotes pr ON pr.host_id = l.host_id AND pr.source_path = l.source_path
 		LEFT JOIN project_remotes proj_rem ON proj_rem.remote_url = pr.remote_url
@@ -508,14 +568,19 @@ func (a *API) Ledger(w http.ResponseWriter, r *http.Request) {
 		var occurredAt time.Time
 		var in, outTok sql.NullInt64
 		var rated sql.NullFloat64
-		if err := rows.Scan(&id, &machine, &vendor, &model, &path, &proj, &occurredAt, &in, &outTok, &rated); err != nil {
+		var cr, cw, cw5, cw1h, reasoning sql.NullInt64
+		if err := rows.Scan(&id, &machine, &vendor, &model, &path, &proj, &occurredAt, &in, &outTok, &rated,
+			&cr, &cw, &cw5, &cw1h, &reasoning); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
 		out = append(out, map[string]any{
 			"id": id, "machine": machine, "vendor": vendor, "model": model, "source_path": path, "project": proj,
-			"occurred_at":        occurredAt.UTC().Format(time.RFC3339),
-			"delta_tokens_input": nullInt(in), "delta_tokens_output": nullInt(outTok), "delta_rated_cost_usd": nullFloat(rated),
+			"occurred_at":               occurredAt.UTC().Format(time.RFC3339),
+			"delta_tokens_input":        nullInt(in), "delta_tokens_output": nullInt(outTok), "delta_rated_cost_usd": nullFloat(rated),
+			"delta_tokens_cache_read":   nullInt(cr), "delta_tokens_cache_write": nullInt(cw),
+			"delta_tokens_cache_write_5m": nullInt(cw5), "delta_tokens_cache_write_1h": nullInt(cw1h),
+			"delta_tokens_reasoning":    nullInt(reasoning),
 		})
 	}
 	if err := rows.Err(); err != nil {
@@ -688,6 +753,240 @@ func (a *API) Duplicates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, groups)
+}
+
+// WorkstyleSummary reports row counts per host across the parsed workstyle
+// tables (commands, prompts, sessions, job events, caveman savings). No
+// token/cost data lives here; this is purely work-pattern volume.
+func (a *API) WorkstyleSummary(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	byHost := map[string]map[string]int64{}
+	touch := func(host string) map[string]int64 {
+		m, ok := byHost[host]
+		if !ok {
+			m = map[string]int64{"commands": 0, "prompts": 0, "sessions": 0, "job_events": 0, "caveman_savings": 0}
+			byHost[host] = m
+		}
+		return m
+	}
+
+	tables := []struct {
+		key   string
+		table string
+	}{
+		{"commands", "workstyle_command_history"},
+		{"prompts", "workstyle_prompt_history"},
+		{"sessions", "workstyle_session_index"},
+		{"job_events", "workstyle_job_events"},
+		{"caveman_savings", "workstyle_caveman_savings"},
+	}
+	for _, t := range tables {
+		rows, err := a.DB.QueryContext(ctx, `SELECT host_id, count(*)::bigint FROM `+t.table+` GROUP BY host_id`)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		for rows.Next() {
+			var host string
+			var n int64
+			if err := rows.Scan(&host, &n); err != nil {
+				rows.Close()
+				writeErr(w, 500, err.Error())
+				return
+			}
+			touch(host)[t.key] = n
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			writeErr(w, 500, err.Error())
+			return
+		}
+		rows.Close()
+	}
+
+	totals := map[string]int64{"commands": 0, "prompts": 0, "sessions": 0, "job_events": 0, "caveman_savings": 0}
+	byHostOut := []map[string]any{}
+	for host, m := range byHost {
+		for k, v := range m {
+			totals[k] += v
+		}
+		byHostOut = append(byHostOut, map[string]any{
+			"host_id": host, "commands": m["commands"], "prompts": m["prompts"],
+			"sessions": m["sessions"], "job_events": m["job_events"], "caveman_savings": m["caveman_savings"],
+		})
+	}
+	writeJSON(w, 200, map[string]any{"totals": totals, "by_host": byHostOut})
+}
+
+// WorkstyleTopCommands ranks slash-command/input lines by frequency.
+func (a *API) WorkstyleTopCommands(w http.ResponseWriter, r *http.Request) {
+	machine := r.URL.Query().Get("machine")
+	limit := queryInt(r, "limit", 25)
+	rows, err := a.DB.QueryContext(r.Context(), `
+		SELECT display, count(*)::bigint
+		FROM workstyle_command_history
+		WHERE ($1 = '' OR host_id = $1)
+		GROUP BY display
+		ORDER BY count(*) DESC, display
+		LIMIT $2
+	`, machine, limit)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var display string
+		var n int64
+		if err := rows.Scan(&display, &n); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		out = append(out, map[string]any{"display": display, "count": n})
+	}
+	writeJSON(w, 200, out)
+}
+
+// WorkstyleSessions lists Codex thread titles, most recently updated first.
+func (a *API) WorkstyleSessions(w http.ResponseWriter, r *http.Request) {
+	machine := r.URL.Query().Get("machine")
+	limit := queryInt(r, "limit", 50)
+	rows, err := a.DB.QueryContext(r.Context(), `
+		SELECT host_id, session_id, COALESCE(thread_name, ''), updated_at
+		FROM workstyle_session_index
+		WHERE ($1 = '' OR host_id = $1)
+		ORDER BY updated_at DESC NULLS LAST
+		LIMIT $2
+	`, machine, limit)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var hostID, sessionID, threadName string
+		var updatedAt sql.NullTime
+		if err := rows.Scan(&hostID, &sessionID, &threadName, &updatedAt); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		out = append(out, map[string]any{
+			"host_id": hostID, "session_id": sessionID, "thread_name": threadName,
+			"updated_at": nullTime(updatedAt),
+		})
+	}
+	writeJSON(w, 200, out)
+}
+
+// WorkstylePrompts lists raw Codex prompt text, most recent first.
+func (a *API) WorkstylePrompts(w http.ResponseWriter, r *http.Request) {
+	machine := r.URL.Query().Get("machine")
+	limit := queryInt(r, "limit", 50)
+	rows, err := a.DB.QueryContext(r.Context(), `
+		SELECT host_id, session_id, occurred_at, text
+		FROM workstyle_prompt_history
+		WHERE ($1 = '' OR host_id = $1)
+		ORDER BY occurred_at DESC
+		LIMIT $2
+	`, machine, limit)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var hostID, text string
+		var sessionID sql.NullString
+		var occurredAt time.Time
+		if err := rows.Scan(&hostID, &sessionID, &occurredAt, &text); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		out = append(out, map[string]any{
+			"host_id": hostID, "session_id": nullString(sessionID),
+			"occurred_at": occurredAt.UTC().Format(time.RFC3339), "text": text,
+		})
+	}
+	writeJSON(w, 200, out)
+}
+
+// WorkstyleCavemanSavingsDetail returns per-record caveman savings with mode, model, and token estimates.
+func (a *API) WorkstyleCavemanSavingsDetail(w http.ResponseWriter, r *http.Request) {
+	machine := r.URL.Query().Get("machine")
+	limit := queryInt(r, "limit", 100)
+	rows, err := a.DB.QueryContext(r.Context(), `
+		SELECT host_id, session_id, occurred_at, COALESCE(mode, ''), COALESCE(model, ''),
+			output_tokens, est_saved_tokens, est_saved_usd
+		FROM workstyle_caveman_savings
+		WHERE ($1 = '' OR host_id = $1)
+		ORDER BY occurred_at DESC
+		LIMIT $2
+	`, machine, limit)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var hostID, mode, model string
+		var sessionID sql.NullString
+		var occurredAt time.Time
+		var outputTok, estSaved sql.NullInt64
+		var estSavedUSD sql.NullFloat64
+		if err := rows.Scan(&hostID, &sessionID, &occurredAt, &mode, &model,
+			&outputTok, &estSaved, &estSavedUSD); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		out = append(out, map[string]any{
+			"host_id": hostID, "session_id": nullString(sessionID),
+			"occurred_at":      occurredAt.UTC().Format(time.RFC3339),
+			"mode": mode, "model": model,
+			"output_tokens":    nullInt(outputTok),
+			"est_saved_tokens": nullInt(estSaved),
+			"est_saved_usd":    nullFloat(estSavedUSD),
+		})
+	}
+	writeJSON(w, 200, out)
+}
+
+// WorkstyleJobEvents lists job timeline events, most recent first.
+func (a *API) WorkstyleJobEvents(w http.ResponseWriter, r *http.Request) {
+	machine := r.URL.Query().Get("machine")
+	jobID := r.URL.Query().Get("job_id")
+	limit := queryInt(r, "limit", 200)
+	rows, err := a.DB.QueryContext(r.Context(), `
+		SELECT host_id, job_id, occurred_at, COALESCE(state, ''), COALESCE(detail, ''), COALESCE(text, '')
+		FROM workstyle_job_events
+		WHERE ($1 = '' OR host_id = $1)
+		  AND ($2 = '' OR job_id = $2)
+		ORDER BY occurred_at DESC, id DESC
+		LIMIT $3
+	`, machine, jobID, limit)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var hostID, jobID, state, detail, text string
+		var occurredAt time.Time
+		if err := rows.Scan(&hostID, &jobID, &occurredAt, &state, &detail, &text); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		out = append(out, map[string]any{
+			"host_id": hostID, "job_id": jobID,
+			"occurred_at": occurredAt.UTC().Format(time.RFC3339),
+			"state": state, "detail": detail, "text": text,
+		})
+	}
+	writeJSON(w, 200, out)
 }
 
 func (a *API) Cwds(w http.ResponseWriter, r *http.Request) {

@@ -66,6 +66,13 @@ func main() {
 	mux.HandleFunc("GET /api/snapshots", api.Snapshots)
 	mux.HandleFunc("GET /api/ledger", api.Ledger)
 	mux.HandleFunc("GET /api/duplicates", api.Duplicates)
+	mux.HandleFunc("GET /api/workstyle/summary", api.WorkstyleSummary)
+	mux.HandleFunc("GET /api/workstyle/top-commands", api.WorkstyleTopCommands)
+	mux.HandleFunc("GET /api/workstyle/sessions", api.WorkstyleSessions)
+	mux.HandleFunc("GET /api/workstyle/prompts", api.WorkstylePrompts)
+	mux.HandleFunc("GET /api/by-billing-regime", api.ByBillingRegime)
+	mux.HandleFunc("GET /api/workstyle/caveman-savings", api.WorkstyleCavemanSavingsDetail)
+	mux.HandleFunc("GET /api/workstyle/job-events", api.WorkstyleJobEvents)
 	mux.Handle("/", dashboard.StaticHandler())
 
 	network := "tcp"
