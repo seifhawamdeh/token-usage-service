@@ -53,7 +53,8 @@ export interface Daily {
   day: string;
   tokens_input: number;
   tokens_output: number;
-  rated_cost_usd: number;
+  rated_cost_usd: number | null;
+  unpriced_sources: number;
   sources: number;
 }
 

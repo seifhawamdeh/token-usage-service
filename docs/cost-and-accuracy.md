@@ -148,3 +148,28 @@ Adapters do **not** set that field today → long tier is unused unless you popu
 | `004_cache_windows.sql` | `tokens_cache_write_5m`/`_1h`, 5m/1h rate columns, long-context columns, rated view update |
 
 Apply with `go run ./cmd/ingest migrate`.
+
+## Missing prices and historical daily costs
+
+Migration `013` adds standard API rates for GPT-6.1 Sol, Claude Opus 5.5,
+Claude Sonnet 5.5, and missing Fable/Mythos/Bedrock model aliases. GPT-6.1 Sol
+reasoning is already included in output tokens, so its separate reasoning rate
+is zero. These are standard list-price estimates; processing-tier premiums and
+per-request long-context pricing cannot be recovered from cumulative sessions.
+
+Migration `014` repairs previously unpriced ledger costs from each revision's
+own model, timestamp, and cumulative counters. It calculates the cost delta
+against the preceding revision, leaving existing rated values and all usage
+counters untouched. Adding catalog prices alone updates the snapshot view but
+does not update the stored ledger used by the daily chart.
+
+After a future catalog update, run `014_repair_unpriced_ledger.sql` inside a
+transaction to repair still-null ledger costs. It is safe to repeat. Verify the
+repair logic with `psql -X -v ON_ERROR_STOP=1 -f scripts/tests/rated-costs.sql`;
+that test rolls back all changes.
+
+The daily API returns `rated_cost_usd: null` when a day has no priced revisions,
+and `unpriced_sources` counts its unpriced ledger revisions. The chart labels
+incomplete cost coverage instead of presenting missing prices as zero spend.
+Models with deliberately unknown rates, such as Cursor `auto` and OpenCode
+`big-pickle`, remain unpriced.

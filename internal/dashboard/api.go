@@ -431,8 +431,9 @@ func (a *API) Daily(w http.ResponseWriter, r *http.Request) {
 		SELECT to_char((l.occurred_at AT TIME ZONE 'UTC') + make_interval(hours => $4), 'YYYY-MM-DD') AS day,
 			COALESCE(sum(l.delta_tokens_input), 0),
 			COALESCE(sum(l.delta_tokens_output), 0),
-			COALESCE(sum(l.delta_rated_cost_usd), 0),
-			count(*)::bigint
+			sum(l.delta_rated_cost_usd),
+			count(*)::bigint,
+			count(*) FILTER (WHERE l.delta_rated_cost_usd IS NULL)::bigint
 		FROM burn_usage_ledger l
 		LEFT JOIN path_remotes pr ON pr.host_id = l.host_id AND pr.source_path = l.source_path
 		LEFT JOIN project_remotes proj_rem ON proj_rem.remote_url = pr.remote_url
@@ -451,15 +452,15 @@ func (a *API) Daily(w http.ResponseWriter, r *http.Request) {
 	out := []map[string]any{}
 	for rows.Next() {
 		var day string
-		var in, outTok, n int64
-		var rated float64
-		if err := rows.Scan(&day, &in, &outTok, &rated, &n); err != nil {
+		var in, outTok, n, unpriced int64
+		var rated sql.NullFloat64
+		if err := rows.Scan(&day, &in, &outTok, &rated, &n, &unpriced); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
 		out = append(out, map[string]any{
 			"day": day, "tokens_input": in, "tokens_output": outTok,
-			"rated_cost_usd": rated, "sources": n,
+			"rated_cost_usd": nullFloat(rated), "sources": n, "unpriced_sources": unpriced,
 		})
 	}
 	writeJSON(w, 200, out)

@@ -540,6 +540,11 @@ export default function App() {
                     </label>
                   </div>
                 </div>
+                {dailyChartMode === "cost" && daily.some((d) => d.unpriced_sources > 0) && (
+                  <p role="status" className="mb-4 text-sm text-ink">
+                    Some usage has no model price. Daily costs are incomplete; days without prices have no cost bar.
+                  </p>
+                )}
                 <div className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     {/* Point 4: conditionally render cost or token chart */}
