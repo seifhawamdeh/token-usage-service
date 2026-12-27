@@ -52,6 +52,7 @@ Advance watermarks **only** after a successful snapshot write.
 | Vendor | SoR | Status | Rule of thumb |
 | --- | --- | --- | --- |
 | `claude-code` | JSONL | ready | Dedupe by `message.id`, then sum |
+| `claude-code-2` | JSONL (`~/.claude-2`) | ready | Same as `claude-code` |
 | `codex` | JSONL | ready | Sum of `token_count` peak per compaction segment |
 | `opencode` | SQLite | ready | Session row `tokens_*` |
 | `github-copilot` | SQLite | ready | Sum `assistant_usage_events`; date-aware regime |
@@ -71,9 +72,13 @@ Advance watermarks **only** after a successful snapshot write.
 - **Identity:** absolute path (subagents = separate rows)
 - **Aggregate — dedupe by `message.id`, then sum:** Claude Code writes one JSONL line per *streamed chunk* of an assistant message, not one line per message. All chunks of one message share the same `message.id`; `input_tokens` / `cache_creation_input_tokens` / `cache_read_input_tokens` repeat unchanged across chunks (they describe the prompt, fixed once the request starts) while `output_tokens` grows as the stream completes. Summing every raw line therefore multiplies input/cache tokens by however many chunks that message had.
   Algorithm: keep a map keyed by `message.id`, overwrite with each line's `usage` object as seen (file order is chronological, so the last write per id is the most complete chunk), then sum once across the deduped map's values. Lines with no `message.id` are each treated as their own unique message (never merged) since there's nothing safe to dedupe them by. `usage_detail.aggregation` records `"sum_assistant_message_usage_deduped_by_message_id"`; `usage_detail.raw_assistant_lines` keeps the pre-dedupe line count for comparison.
-- **Map (per deduped message):** `input_tokens` → input; `cache_creation_input_tokens` → cache_write; `cache_creation.ephemeral_5m_input_tokens` → cache_write_5m; `cache_creation.ephemeral_1h_input_tokens` → cache_write_1h; `cache_read_input_tokens` → cache_read; `output_tokens` → output; `output_tokens_details.thinking_tokens` → reasoning
+- **Map (per deduped message):** `input_tokens` → input; `cache_creation_input_tokens` → cache_write; `cache_creation.ephemeral_5m_input_tokens` → cache_write_5m; `cache_creation.ephemeral_1h_input_tokens` → cache_write_1h; `cache_read_input_tokens` → cache_read; `output_tokens` → output; `output_tokens_details.thinking_tokens` → reasoning; total = input + output + cache_read + cache_write (thinking is already in output)
 - **Rates:** Anthropic prices 5m writes at ~1.25× input and 1h writes at ~2× input; `v_burn_usage_rated` applies those when the breakdown is present
 - **History (why this matters):** the adapter summed every raw `type:"assistant"` line's usage with no dedup. In real transcripts, 30,061 of 65,443 assistant lines (46%) were duplicate-`message.id` streaming chunks, inflating `tokens_cache_read` alone to ~7.33B across the local corpus. Deduping by `message.id` before summing corrected `claude-code`'s reported total from 7,559,096,690 to 4,183,210,294 (all-fields sum), landing where the user's independent ~4B estimate expected it.
+
+### 3.1a `claude-code-2`
+
+Same accounting as `claude-code`, from `~/.claude-2/projects/**/*.jsonl` and orphan `~/.claude-2/jobs/*/state.json`. Set another folder with `CLAUDE_2_HOME`.
 
 ### 3.2 `codex`
 
@@ -112,6 +117,7 @@ Advance watermarks **only** after a successful snapshot write.
 
 - **Roots:** `~/.gemini/tmp/<project_hash>/chats/session-*.{jsonl,json}`
 - **Aggregate:** sum message `tokens.{input,output,cached,thoughts,total}`; `tool` → `usage_detail` only
+- **Input is fresh-only:** Gemini counts cached tokens inside `input` (`total = input + output + thoughts`), so `input - cached` → input; `cached` → cache_read; `total` is kept as reported
 - Does **not** read Antigravity paths
 
 ### 3.5 `github-copilot`

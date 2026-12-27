@@ -1,52 +1,33 @@
-// Package dedup clusters snapshots that likely represent the same underlying
-// work (copies, resumes, branches, exports) so aggregates can count them once.
+// Package dedup flags snapshots that likely hold the same provider session
+// (copied or exported files). Groups are review hints: usage totals include
+// every snapshot.
 package dedup
 
 import (
-	"sort"
+	"strings"
 
 	"github.com/seif/token-usage-service/internal/model"
 )
 
-// timeWindowTolerance is how close two sessions' active windows must be
-// (touching or overlapping, plus this slack) to count as the same session
-// when no stronger signal (provider_session_id) is available.
-const timeWindowTolerance = 10 * 60 // seconds, applied via time.Duration in Detect
+const confidenceProviderSessionID = 0.95
 
-const (
-	confidenceProviderSessionID = 0.95
-	confidenceTimeWindow        = 0.55
-)
-
-// Detect groups snapshots that are probably duplicates of each other.
-// Two passes, strongest signal first:
-//  1. Same vendor + same non-empty provider_session_id (copy/resume/export of
-//     the same provider-tracked session, regardless of path).
-//  2. Remaining snapshots: same host + same non-empty cwd with overlapping
-//     (or near-overlapping) active time windows, across different source
-//     paths — a weaker heuristic for cross-vendor or session-id-less
-//     duplicates.
+// Detect groups snapshots with the same vendor and non-empty
+// provider_session_id. Overlapping activity in one directory is not evidence
+// of duplication: parallel sessions are normal and each has its own usage.
 //
-// Groups with fewer than 2 members are dropped. Within a group, the
-// canonical (non-duplicate) snapshot is the one with the most complete
-// token total, tie-broken by the latest last_event_at.
+// Subagents write their own transcript under the parent's session ID, so they
+// are only grouped with copies of that same transcript (see threadKey).
+//
+// Within a group, the canonical snapshot is the one with the highest token
+// total, tie-broken by the latest last_event_at.
 func Detect(snaps []model.BurnSnapshot) []model.DuplicateGroup {
-	var groups []model.DuplicateGroup
-	claimed := make(map[string]bool, len(snaps))
-
-	groups = append(groups, groupByProviderSessionID(snaps, claimed)...)
-	groups = append(groups, groupByTimeWindow(snaps, claimed)...)
-	return groups
-}
-
-func groupByProviderSessionID(snaps []model.BurnSnapshot, claimed map[string]bool) []model.DuplicateGroup {
-	type key struct{ vendor, sessionID string }
+	type key struct{ vendor, sessionID, thread string }
 	buckets := make(map[key][]model.BurnSnapshot)
 	for _, s := range snaps {
 		if s.ProviderSessionID == "" {
 			continue
 		}
-		k := key{s.Vendor, s.ProviderSessionID}
+		k := key{s.Vendor, s.ProviderSessionID, threadKey(s)}
 		buckets[k] = append(buckets[k], s)
 	}
 
@@ -55,96 +36,21 @@ func groupByProviderSessionID(snaps []model.BurnSnapshot, claimed map[string]boo
 		if len(members) < 2 {
 			continue
 		}
-		g := buildGroup("provider_session_id", confidenceProviderSessionID, members)
-		groups = append(groups, g)
-		for _, m := range members {
-			claimed[m.SourceID] = true
-		}
+		groups = append(groups, buildGroup("provider_session_id", confidenceProviderSessionID, members))
 	}
 	return groups
 }
 
-func groupByTimeWindow(snaps []model.BurnSnapshot, claimed map[string]bool) []model.DuplicateGroup {
-	type key struct{ hostID, cwd string }
-	buckets := make(map[key][]model.BurnSnapshot)
-	for _, s := range snaps {
-		if claimed[s.SourceID] || s.CWD == "" {
-			continue
-		}
-		if s.StartedAt == nil && s.LastEventAt == nil {
-			continue
-		}
-		k := key{s.HostID, s.CWD}
-		buckets[k] = append(buckets[k], s)
+// threadKey separates transcripts that share a session ID but record different
+// threads. Claude Code subagents live in a "subagents" directory; every Codex
+// rollout file name carries its own thread ID. Other sources return "".
+// Paths may come from any OS, so both separators are handled.
+func threadKey(s model.BurnSnapshot) string {
+	path := strings.ReplaceAll(s.SourcePath, "\\", "/")
+	if s.Vendor == "codex" || strings.Contains(path, "/subagents/") {
+		return path[strings.LastIndex(path, "/")+1:]
 	}
-
-	var groups []model.DuplicateGroup
-	for _, members := range buckets {
-		sort.Slice(members, func(i, j int) bool {
-			return windowStart(members[i]) < windowStart(members[j])
-		})
-
-		var cluster []model.BurnSnapshot
-		clusterEnd := int64(0)
-		flush := func() {
-			if len(cluster) < 2 {
-				cluster = nil
-				return
-			}
-			// Require at least two distinct source paths — same path twice
-			// isn't a duplicate, it's the same source re-ingested.
-			paths := make(map[string]bool, len(cluster))
-			for _, m := range cluster {
-				paths[m.SourcePath] = true
-			}
-			if len(paths) < 2 {
-				cluster = nil
-				return
-			}
-			g := buildGroup("time_window", confidenceTimeWindow, cluster)
-			groups = append(groups, g)
-			for _, m := range cluster {
-				claimed[m.SourceID] = true
-			}
-			cluster = nil
-		}
-
-		for _, m := range members {
-			start := windowStart(m)
-			end := windowEnd(m)
-			if len(cluster) == 0 {
-				cluster = append(cluster, m)
-				clusterEnd = end
-				continue
-			}
-			if start <= clusterEnd+timeWindowTolerance {
-				cluster = append(cluster, m)
-				if end > clusterEnd {
-					clusterEnd = end
-				}
-				continue
-			}
-			flush()
-			cluster = append(cluster, m)
-			clusterEnd = end
-		}
-		flush()
-	}
-	return groups
-}
-
-func windowStart(s model.BurnSnapshot) int64 {
-	if s.StartedAt != nil {
-		return s.StartedAt.Unix()
-	}
-	return s.LastEventAt.Unix()
-}
-
-func windowEnd(s model.BurnSnapshot) int64 {
-	if s.LastEventAt != nil {
-		return s.LastEventAt.Unix()
-	}
-	return s.StartedAt.Unix()
+	return ""
 }
 
 func buildGroup(basis string, confidence float64, members []model.BurnSnapshot) model.DuplicateGroup {

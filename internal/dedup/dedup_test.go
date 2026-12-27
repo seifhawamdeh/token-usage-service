@@ -39,58 +39,61 @@ func TestDetect_ProviderSessionID(t *testing.T) {
 	}
 }
 
-func TestDetect_TimeWindowAcrossVendors(t *testing.T) {
-	snaps := []model.BurnSnapshot{
-		{
-			SourceID: "a", HostID: "host1", Vendor: "claude-code", SourcePath: "/a",
+func TestDetect_ParallelSessionsNotDuplicates(t *testing.T) {
+	window := func(id, vendor, session string) model.BurnSnapshot {
+		return model.BurnSnapshot{
+			SourceID: id, HostID: "host1", Vendor: vendor, SourcePath: "/" + id, ProviderSessionID: session,
 			CWD: "/repo", StartedAt: at("2026-01-01T10:00:00Z"), LastEventAt: at("2026-01-01T10:20:00Z"),
-			Tokens: model.Tokens{Total: ptr(500)},
-		},
-		{
-			SourceID: "b", HostID: "host1", Vendor: "cursor", SourcePath: "/b",
-			CWD: "/repo", StartedAt: at("2026-01-01T10:05:00Z"), LastEventAt: at("2026-01-01T10:15:00Z"),
-			Tokens: model.Tokens{Total: nil},
-		},
-		{
-			SourceID: "c", HostID: "host1", Vendor: "codex", SourcePath: "/c",
-			CWD: "/repo", StartedAt: at("2026-01-01T14:00:00Z"), LastEventAt: at("2026-01-01T14:10:00Z"),
-			Tokens: model.Tokens{Total: ptr(50)},
-		},
+		}
 	}
-	groups := Detect(snaps)
-	if len(groups) != 1 {
-		t.Fatalf("groups=%d want 1: %+v", len(groups), groups)
-	}
-	g := groups[0]
-	if g.Basis != "time_window" {
-		t.Fatalf("basis=%s", g.Basis)
-	}
-	if len(g.SourceIDs) != 2 {
-		t.Fatalf("members=%v, want a+b only (c is 4h later)", g.SourceIDs)
-	}
-	if g.CanonicalSourceID != "a" {
-		t.Fatalf("canonical=%s want a (has tokens, b is nil)", g.CanonicalSourceID)
+	groups := Detect([]model.BurnSnapshot{
+		window("a", "claude-code", "sess-1"),
+		window("b", "claude-code", "sess-2"),
+		window("c", "codex", "sess-3"),
+		window("d", "cursor-usage", ""),
+		window("e", "cursor-usage", ""),
+	})
+	if len(groups) != 0 {
+		t.Fatalf("groups=%+v want none", groups)
 	}
 }
 
-func TestDetect_SamePathNotDuplicate(t *testing.T) {
-	snaps := []model.BurnSnapshot{
-		{SourceID: "a", HostID: "host1", Vendor: "claude-code", SourcePath: "/same", CWD: "/repo", StartedAt: at("2026-01-01T10:00:00Z")},
-		{SourceID: "b", HostID: "host1", Vendor: "claude-code", SourcePath: "/same", CWD: "/repo", StartedAt: at("2026-01-01T10:01:00Z")},
+func TestDetect_SubagentsSharingSessionID(t *testing.T) {
+	snap := func(id, vendor, path string) model.BurnSnapshot {
+		return model.BurnSnapshot{SourceID: id, Vendor: vendor, SourcePath: path, ProviderSessionID: "sess-1"}
 	}
-	groups := Detect(snaps)
-	if len(groups) != 0 {
-		t.Fatalf("groups=%d want 0 (same source_path)", len(groups))
+	tests := []struct {
+		name  string
+		snaps []model.BurnSnapshot
+		want  int
+	}{
+		{"claude parent and subagents", []model.BurnSnapshot{
+			snap("a", "claude-code", "/p/sess-1.jsonl"),
+			snap("b", "claude-code", "/p/sess-1/subagents/agent-1.jsonl"),
+			snap("c", "claude-code", "/p/sess-1/subagents/agent-2.jsonl"),
+		}, 0},
+		{"windows paths", []model.BurnSnapshot{
+			snap("a", "claude-code", `C:\p\sess-1.jsonl`),
+			snap("b", "claude-code", `C:\p\sess-1\subagents\agent-1.jsonl`),
+		}, 0},
+		{"codex parent and spawned thread", []model.BurnSnapshot{
+			snap("a", "codex", "/s/rollout-1.jsonl"),
+			snap("b", "codex", "/s/rollout-2.jsonl"),
+		}, 0},
+		{"copied subagent transcript", []model.BurnSnapshot{
+			snap("a", "claude-code", "/p/sess-1/subagents/agent-1.jsonl"),
+			snap("b", "claude-code", "/backup/sess-1/subagents/agent-1.jsonl"),
+		}, 1},
+		{"copied codex rollout", []model.BurnSnapshot{
+			snap("a", "codex", "/s/rollout-1.jsonl"),
+			snap("b", "codex", "/backup/rollout-1.jsonl"),
+		}, 1},
 	}
-}
-
-func TestDetect_NoFalsePositiveAcrossProjects(t *testing.T) {
-	snaps := []model.BurnSnapshot{
-		{SourceID: "a", HostID: "host1", Vendor: "claude-code", SourcePath: "/a", CWD: "/repo-1", StartedAt: at("2026-01-01T10:00:00Z")},
-		{SourceID: "b", HostID: "host1", Vendor: "cursor", SourcePath: "/b", CWD: "/repo-2", StartedAt: at("2026-01-01T10:00:00Z")},
-	}
-	groups := Detect(snaps)
-	if len(groups) != 0 {
-		t.Fatalf("groups=%d want 0 (different cwd)", len(groups))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if groups := Detect(tt.snaps); len(groups) != tt.want {
+				t.Fatalf("groups=%+v want %d", groups, tt.want)
+			}
+		})
 	}
 }

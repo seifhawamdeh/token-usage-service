@@ -15,7 +15,7 @@ import (
 
 const (
 	VendorName = "gemini"
-	Version    = "1"
+	Version    = "2" // 2: input excludes cached tokens
 )
 
 // Adapter reads Google Gemini CLI sessions under ~/.gemini/tmp/<hash>/chats/.
@@ -227,6 +227,12 @@ func (a *Adapter) Parse(_ context.Context, src model.SourceDescriptor) model.Par
 				}
 			}
 		}
+	}
+
+	// Gemini counts cached tokens inside input. Keep input fresh-only, so cached
+	// tokens are not charged a second time at the full input price.
+	if haveIn && haveCache {
+		sumIn = max(sumIn-sumCache, 0)
 	}
 
 	stable := src.StableID

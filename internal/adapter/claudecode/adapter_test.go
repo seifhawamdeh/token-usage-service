@@ -49,6 +49,9 @@ func TestParseSumsAssistantUsage(t *testing.T) {
 	if tok.Reasoning == nil || *tok.Reasoning != 3 {
 		t.Fatalf("reasoning=%v", tok.Reasoning)
 	}
+	if tok.Total == nil || *tok.Total != 172 {
+		t.Fatalf("total=%v want 3+14+100+55=172 (thinking not added again)", tok.Total)
+	}
 }
 
 func TestParseExtractsGitBranchAndAiTitle(t *testing.T) {
@@ -399,5 +402,49 @@ func makeJobState(t *testing.T, jobsDir, name string, state map[string]any) {
 	data, _ := json.Marshal(state)
 	if err := os.WriteFile(filepath.Join(dir, "state.json"), data, 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestNewForVendor_NamesAdapterAndDefaultsHome(t *testing.T) {
+	ad := claudecode.NewForVendor("claude-code-2", "")
+	if ad.Name() != "claude-code-2" {
+		t.Fatalf("Name()=%q want claude-code-2", ad.Name())
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantProjects := filepath.Join(home, ".claude-2", "projects")
+	wantJobs := filepath.Join(home, ".claude-2", "jobs")
+	if ad.ProjectsRoot != wantProjects {
+		t.Fatalf("ProjectsRoot=%q want %q", ad.ProjectsRoot, wantProjects)
+	}
+	if ad.JobsRoot != wantJobs {
+		t.Fatalf("JobsRoot=%q want %q", ad.JobsRoot, wantJobs)
+	}
+}
+
+func TestNewForVendor_ParseLabelsSnapshotVendor(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.jsonl")
+	content := `{"type":"assistant","message":{"model":"claude-opus","usage":{"input_tokens":1,"output_tokens":1}}}
+`
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ad := claudecode.NewForVendor("claude-code-2", dir)
+	res := ad.Parse(context.Background(), model.SourceDescriptor{
+		Vendor:     "claude-code-2",
+		SourcePath: path,
+		StableID:   path,
+	})
+	if res.Error != nil {
+		t.Fatal(res.Error)
+	}
+	if res.Snapshot == nil {
+		t.Fatal("nil snapshot")
+	}
+	if res.Snapshot.Vendor != "claude-code-2" {
+		t.Fatalf("snapshot vendor=%q want claude-code-2", res.Snapshot.Vendor)
 	}
 }

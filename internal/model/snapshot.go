@@ -81,11 +81,11 @@ type ParseResult struct {
 	Error   error
 }
 
-// DuplicateGroup is a set of snapshots believed to represent the same
-// underlying work (copies, resumes, branches, exports), plus which of them
-// should count toward aggregates.
+// DuplicateGroup is a set of snapshots believed to hold the same provider
+// session, plus the most complete one. It is a review hint; aggregates include
+// every member.
 type DuplicateGroup struct {
-	Basis             string // "provider_session_id" | "time_window"
+	Basis             string // "provider_session_id"
 	Confidence        float64
 	CanonicalSourceID string
 	SourceIDs         []string

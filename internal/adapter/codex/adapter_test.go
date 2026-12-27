@@ -107,7 +107,7 @@ func TestParseSumsSegmentPeaksAcrossCompactionResets(t *testing.T) {
 func TestParseExtractsGitRemoteURLFromSessionMeta(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "rollout-test.jsonl")
-	content := `{"type":"session_meta","timestamp":"2026-09-09T20:00:00Z","payload":{"session_id":"sess-1","cwd":"/tmp/proj","model_provider":"openai","git":{"branch":"main","repository_url":"https://github.com/seifhawamdeh/zelyx-agent"}}}
+	content := `{"type":"session_meta","timestamp":"2026-09-09T20:00:00Z","payload":{"session_id":"sess-1","cwd":"/tmp/proj","model_provider":"openai","git":{"branch":"main","repository_url":"https://github.com/example/sample-app"}}}
 {"type":"event_msg","timestamp":"2026-09-09T20:00:30Z","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15}}}}
 `
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
@@ -118,7 +118,7 @@ func TestParseExtractsGitRemoteURLFromSessionMeta(t *testing.T) {
 	if res.Error != nil {
 		t.Fatal(res.Error)
 	}
-	if res.Snapshot.GitRemoteURL != "https://github.com/seifhawamdeh/zelyx-agent" {
+	if res.Snapshot.GitRemoteURL != "https://github.com/example/sample-app" {
 		t.Fatalf("git_remote_url=%q", res.Snapshot.GitRemoteURL)
 	}
 }

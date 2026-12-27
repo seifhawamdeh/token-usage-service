@@ -15,26 +15,47 @@ import (
 
 const (
 	VendorName = "claude-code"
-	Version    = "6"
+	Version    = "7"
 )
 
 type Adapter struct {
+	vendor       string
 	ProjectsRoot string
 	JobsRoot     string
 }
 
 func New(projectsRoot, jobsRoot string) *Adapter {
-	home, _ := os.UserHomeDir()
-	if projectsRoot == "" {
-		projectsRoot = filepath.Join(home, ".claude", "projects")
+	a := NewForVendor(VendorName, "")
+	if projectsRoot != "" {
+		a.ProjectsRoot = projectsRoot
 	}
-	if jobsRoot == "" {
-		jobsRoot = filepath.Join(home, ".claude", "jobs")
+	if jobsRoot != "" {
+		a.JobsRoot = jobsRoot
 	}
-	return &Adapter{ProjectsRoot: projectsRoot, JobsRoot: jobsRoot}
+	return a
 }
 
-func (a *Adapter) Name() string    { return VendorName }
+// NewForVendor parses Claude Code JSONL from <claudeHome>/{projects,jobs} and
+// labels sources as vendor, so a second Claude profile can be tracked apart
+// from the first. An empty claudeHome means ~/.claude, or ~/.claude-2 for any
+// other vendor.
+func NewForVendor(vendor, claudeHome string) *Adapter {
+	if claudeHome == "" {
+		home, _ := os.UserHomeDir()
+		claudeHome = filepath.Join(home, ".claude")
+		if vendor != VendorName {
+			claudeHome = filepath.Join(home, ".claude-2")
+		}
+	}
+	return &Adapter{vendor: vendor, ProjectsRoot: filepath.Join(claudeHome, "projects"), JobsRoot: filepath.Join(claudeHome, "jobs")}
+}
+
+func (a *Adapter) Name() string {
+	if a.vendor == "" {
+		return VendorName
+	}
+	return a.vendor
+}
 func (a *Adapter) Version() string { return Version }
 
 func (a *Adapter) Discover(ctx context.Context) ([]model.SourceDescriptor, error) {
@@ -98,7 +119,7 @@ func (a *Adapter) discoverProjects(ctx context.Context) ([]model.SourceDescripto
 			abs = path
 		}
 		out = append(out, model.SourceDescriptor{
-			Vendor:     VendorName,
+			Vendor:     a.Name(),
 			SourcePath: abs,
 			StableID:   abs,
 			MtimeNs:    info.ModTime().UnixNano(),
@@ -179,7 +200,7 @@ func (a *Adapter) discoverOrphanJobs(ctx context.Context, projectPaths map[strin
 			abs = statePath
 		}
 		out = append(out, model.SourceDescriptor{
-			Vendor:     VendorName,
+			Vendor:     a.Name(),
 			SourcePath: abs,
 			StableID:   abs,
 			MtimeNs:    info.ModTime().UnixNano(),
@@ -370,7 +391,7 @@ func (a *Adapter) parseTranscript(src model.SourceDescriptor) model.ParseResult 
 	detail, _ := json.Marshal(detailMap)
 
 	snap := &model.BurnSnapshot{
-		Vendor:            VendorName,
+		Vendor:            a.Name(),
 		SourcePath:        src.SourcePath,
 		StableID:          src.StableID,
 		ProviderSessionID: session,
@@ -388,6 +409,8 @@ func (a *Adapter) parseTranscript(src model.SourceDescriptor) model.ParseResult 
 			CacheWrite1h: ptrIf(haveCW1h, sumCW1h),
 			CacheRead:    ptrIf(haveCR, sumCR),
 			Reasoning:    ptrIf(haveThink, sumThink),
+			// Input excludes cache tokens; thinking is already part of output.
+			Total: ptrIf(haveIn || haveOut || haveCR || haveCW, sumIn+sumOut+sumCR+sumCW),
 		},
 		UsageDetail:       detail,
 		AdapterVersion:    Version,
@@ -459,7 +482,7 @@ func (a *Adapter) parseJobState(src model.SourceDescriptor) model.ParseResult {
 	})
 
 	snap := &model.BurnSnapshot{
-		Vendor:            VendorName,
+		Vendor:            a.Name(),
 		SourcePath:        src.SourcePath,
 		StableID:          src.StableID,
 		ProviderSessionID: js.SessionID,

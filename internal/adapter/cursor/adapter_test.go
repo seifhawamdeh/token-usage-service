@@ -117,7 +117,7 @@ func TestCWDResolvesFromWorkspaceJSONOverSlugGuess(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(wsDir, "workspace.json"),
-		[]byte(`{"folder":"file:///home/seif/github-repos/zelyx-editor"}`), 0o644); err != nil {
+		[]byte(`{"folder":"file:///home/user/github-repos/sample-app"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -132,7 +132,7 @@ func TestCWDResolvesFromWorkspaceJSONOverSlugGuess(t *testing.T) {
 	if res.Snapshot == nil {
 		t.Fatalf("parse: %+v", res)
 	}
-	if res.Snapshot.CWD != "/home/seif/github-repos/zelyx-editor" {
+	if res.Snapshot.CWD != "/home/user/github-repos/sample-app" {
 		t.Fatalf("cwd=%q want real workspace folder, not a slug guess", res.Snapshot.CWD)
 	}
 }
