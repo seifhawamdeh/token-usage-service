@@ -20,7 +20,11 @@ require_cmd() {
 }
 
 step_go() {
-  bold "1/6 Go toolchain"
+  bold "1/6 Go and Node toolchains"
+  if ! require_cmd npm; then
+    err "npm not found. Install Node.js 20.19+ first (it builds the dashboard): https://nodejs.org/"
+    exit 1
+  fi
   if require_cmd go; then
     info "found: $(go version)"
     return
@@ -73,6 +77,8 @@ step_build() {
   (cd "$REPO_DIR" && go build -o "$BIN_DIR/token-usage-ingest" ./cmd/ingest)
   (cd "$REPO_DIR" && go build -o "$BIN_DIR/token-usage-loadworkstyle" ./cmd/loadworkstyle)
   (cd "$REPO_DIR" && go build -o "$BIN_DIR/token-usage-parseworkstyle" ./cmd/parseworkstyle)
+  npm --prefix "$REPO_DIR/internal/dashboard/web" ci
+  npm --prefix "$REPO_DIR/internal/dashboard/web" run build
   (cd "$REPO_DIR" && go build -o "$BIN_DIR/token-usage-dashboard" ./cmd/dashboard)
   info "built $BIN_DIR/token-usage-ingest"
   info "built $BIN_DIR/token-usage-loadworkstyle"

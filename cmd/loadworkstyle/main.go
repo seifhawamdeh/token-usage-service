@@ -54,6 +54,10 @@ func main() {
 	ctx := context.Background()
 	total := 0
 	for _, f := range files {
+		if _, err := os.Stat(f.path); os.IsNotExist(err) {
+			fmt.Printf("kind=%s path=%s not found, skipped\n", f.kind, f.path) // that tool is not installed here
+			continue
+		}
 		n, err := loadFile(ctx, db, hostID, f)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "load %s (%s): %v\n", f.path, f.kind, err)

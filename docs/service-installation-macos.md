@@ -37,6 +37,8 @@ Default discovery on macOS checks the same `~/.claude`, `~/.codex`, and
 go build -o "$HOME/.local/bin/token-usage-ingest" ./cmd/ingest
 go build -o "$HOME/.local/bin/token-usage-loadworkstyle" ./cmd/loadworkstyle
 go build -o "$HOME/.local/bin/token-usage-parseworkstyle" ./cmd/parseworkstyle
+npm --prefix internal/dashboard/web ci
+npm --prefix internal/dashboard/web run build
 go build -o "$HOME/.local/bin/token-usage-dashboard" ./cmd/dashboard
 ~/.local/bin/token-usage-ingest validate-config
 ~/.local/bin/token-usage-ingest migrate

@@ -139,6 +139,8 @@ sudo loginctl enable-linger "$USER"
 Build the dashboard and create `~/.config/systemd/user/token-usage-dashboard.service`:
 
 ```bash
+npm --prefix internal/dashboard/web ci
+npm --prefix internal/dashboard/web run build
 go build -o "$HOME/.local/bin/token-usage-dashboard" ./cmd/dashboard
 ```
 

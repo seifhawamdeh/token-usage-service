@@ -28,6 +28,9 @@ if (-not $IsWindows -and $PSVersionTable.PSEdition -eq 'Core') {
 if (-not (Get-Command go -ErrorAction SilentlyContinue)) {
     throw 'Go not found. Install Go 1.25+ with: winget install GoLang.Go; then reopen PowerShell.'
 }
+if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
+    throw 'npm not found. Install Node.js 20.19+ (it builds the dashboard) with: winget install OpenJS.NodeJS.LTS; then reopen PowerShell.'
+}
 Write-Host "  found: $(go version)"
 
 Write-Step '2/6 Choose adapters (components) to enable'
@@ -62,6 +65,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Loadworkstyle build failed.' }
     go build -o (Join-Path $BinDir 'token-usage-parseworkstyle.exe') ./cmd/parseworkstyle
     if ($LASTEXITCODE -ne 0) { throw 'Parseworkstyle build failed.' }
+    npm --prefix internal/dashboard/web ci
+    if ($LASTEXITCODE -ne 0) { throw 'Dashboard npm install failed.' }
+    npm --prefix internal/dashboard/web run build
+    if ($LASTEXITCODE -ne 0) { throw 'Dashboard web build failed.' }
     go build -o (Join-Path $BinDir 'token-usage-dashboard.exe') ./cmd/dashboard
     if ($LASTEXITCODE -ne 0) { throw 'Dashboard build failed.' }
 } finally {

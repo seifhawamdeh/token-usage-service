@@ -33,6 +33,10 @@ step_platform() {
     err "go not found. Install Go 1.25+ from https://go.dev/dl/ or run: brew install go"
     exit 1
   fi
+  if ! require_cmd npm; then
+    err "npm not found. Install Node.js 20.19+ first (it builds the dashboard): https://nodejs.org/"
+    exit 1
+  fi
   info "found: $(go version)"
 }
 
@@ -75,6 +79,8 @@ step_build() {
   (cd "$REPO_DIR" && go build -o "$BIN_DIR/token-usage-ingest" ./cmd/ingest)
   (cd "$REPO_DIR" && go build -o "$BIN_DIR/token-usage-loadworkstyle" ./cmd/loadworkstyle)
   (cd "$REPO_DIR" && go build -o "$BIN_DIR/token-usage-parseworkstyle" ./cmd/parseworkstyle)
+  npm --prefix "$REPO_DIR/internal/dashboard/web" ci
+  npm --prefix "$REPO_DIR/internal/dashboard/web" run build
   (cd "$REPO_DIR" && go build -o "$BIN_DIR/token-usage-dashboard" ./cmd/dashboard)
   info "built binaries in $BIN_DIR"
 }

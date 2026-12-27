@@ -21,7 +21,7 @@ Missing token values remain `null`. Vendors may embed `provider_cost`; optional 
 
 ## Quick start
 
-Prerequisites: **Go 1.25+**, a reachable **PostgreSQL database**, and local data from a supported source. Default source paths follow Linux conventions; overrides are available.
+Prerequisites: **Go 1.25+**, **Node.js 20.19+ with npm** (only to build the dashboard), a reachable **PostgreSQL database**, and local data from a supported source. Default source paths follow Linux conventions; overrides are available.
 
 Interactive installers:
 
@@ -50,7 +50,7 @@ ENABLED_VENDORS=claude-code,codex
 SINK=postgres
 ```
 
-This URL is a local-development placeholder. Use your database's required TLS settings for remote connections. Keep `HOST_ID` stable: changing it creates new source identities.
+This URL is a local-development placeholder. Use your database's required TLS settings for remote connections. Keep `HOST_ID` stable: changing it creates new source identities. To rename a machine, set the new `HOST_ID` and put the previous name in `HOST_OLD_ID` for one ingest.
 
 ### 3. Initialize and ingest
 

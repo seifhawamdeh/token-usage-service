@@ -47,6 +47,8 @@ New-Item -ItemType Directory -Force .\bin | Out-Null
 go build -o C:\Services\token-usage-service\bin\token-usage-ingest.exe .\cmd\ingest
 go build -o C:\Services\token-usage-service\bin\token-usage-loadworkstyle.exe .\cmd\loadworkstyle
 go build -o C:\Services\token-usage-service\bin\token-usage-parseworkstyle.exe .\cmd\parseworkstyle
+npm --prefix internal/dashboard/web ci
+npm --prefix internal/dashboard/web run build
 go build -o C:\Services\token-usage-service\bin\token-usage-dashboard.exe .\cmd\dashboard
 ```
 
@@ -206,6 +208,8 @@ git pull --ff-only
 go build -o C:\Services\token-usage-service\bin\token-usage-ingest.exe .\cmd\ingest
 go build -o C:\Services\token-usage-service\bin\token-usage-loadworkstyle.exe .\cmd\loadworkstyle
 go build -o C:\Services\token-usage-service\bin\token-usage-parseworkstyle.exe .\cmd\parseworkstyle
+npm --prefix internal/dashboard/web ci
+npm --prefix internal/dashboard/web run build
 go build -o C:\Services\token-usage-service\bin\token-usage-dashboard.exe .\cmd\dashboard
 .\bin\token-usage-ingest.exe migrate
 ```
