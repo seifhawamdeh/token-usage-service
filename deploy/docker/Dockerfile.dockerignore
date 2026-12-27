@@ -1,0 +1,9 @@
+# Allow list, so .env files, exports and backups can never enter an image.
+*
+!go.mod
+!go.sum
+!cmd
+!internal
+**/node_modules
+**/dist
+**/.env*

@@ -1,0 +1,6 @@
+[Unit]
+Description=Encrypted backup of the token usage database to the external drive
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash %h/token-usage/backup.sh

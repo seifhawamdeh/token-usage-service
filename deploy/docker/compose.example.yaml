@@ -1,0 +1,27 @@
+# Copy to a private folder as compose.yaml, with DATABASE_URL in a .env file (mode 600) beside it.
+# The dashboard has no login and can change prices and projects: bind it to a private address only.
+name: token-usage
+services:
+  dashboard:
+    image: token-usage-dashboard:CHANGE_ME
+    container_name: token-usage-dashboard
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?required}
+      DASHBOARD_DAY_OFFSET_HOURS: ${DASHBOARD_DAY_OFFSET_HOURS:-3}
+    ports:
+      - "127.0.0.1:3040:8080"
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
