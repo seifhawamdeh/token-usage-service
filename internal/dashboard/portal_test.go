@@ -80,6 +80,21 @@ func TestPortal(t *testing.T) {
 		}
 	}
 
+	if _, err := db.Exec(`
+		INSERT INTO burn_snapshots (source_id, host_id, vendor, source_path, stable_id, tokens_output, tokens_reasoning, adapter_version)
+		VALUES ('apart', 'host', 'opencode', '/apart', 'apart', 10, 5, 'test'), ('inside', 'host', 'github-copilot', '/inside', 'inside', 10, 5, 'test')`); err != nil {
+		t.Fatal(err)
+	}
+	var totals struct{ Sessions []sessionRow }
+	if err := json.Unmarshal(call(api.Sessions, "GET", "/api/sessions", "", 200), &totals); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range totals.Sessions {
+		if want := map[string]int64{"apart": 15, "inside": 10}[s.ID]; want != 0 && s.Total != want {
+			t.Fatalf("%s: total %d want %d", s.ID, s.Total, want)
+		}
+	}
+
 	if c := costs(); c["new"] != nil || c["old"] != nil {
 		t.Fatal("unpriced models must have a null cost")
 	}

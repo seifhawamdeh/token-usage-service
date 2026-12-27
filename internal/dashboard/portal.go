@@ -56,7 +56,9 @@ func (a *API) Sessions(w http.ResponseWriter, r *http.Request) {
 			COALESCE(v.tokens_cache_write, COALESCE(v.tokens_cache_write_5m, 0) + COALESCE(v.tokens_cache_write_1h, 0)),
 			COALESCE(v.tokens_cache_write_1h, 0), COALESCE(v.tokens_reasoning, 0),
 			COALESCE(v.tokens_total, COALESCE(v.tokens_input, 0) + COALESCE(v.tokens_output, 0)
-				+ COALESCE(v.tokens_cache_read, 0) + COALESCE(v.tokens_cache_write, 0)),
+				+ COALESCE(v.tokens_cache_read, 0) + COALESCE(v.tokens_cache_write, 0)
+				-- These report reasoning apart from output.
+				+ CASE WHEN v.vendor IN ('gemini', 'antigravity', 'opencode') THEN COALESCE(v.tokens_reasoning, 0) ELSE 0 END),
 			v.rated_cost_usd::float8, v.provider_cost::float8
 		FROM v_burn_usage_rated v
 		LEFT JOIN workstyle_session_index i ON i.host_id = v.host_id AND i.session_id = v.provider_session_id
