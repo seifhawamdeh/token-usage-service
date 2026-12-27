@@ -38,7 +38,7 @@ func TestBillingRegimeByDate(t *testing.T) {
 		);
 		INSERT INTO sessions VALUES ('s1', '/tmp/x');
 		INSERT INTO assistant_usage_events VALUES
-		 (1,'s1','gpt',10,2,0,0,0,1000,1.0,'2026-05-01T12:00:00Z'),
+		 (1,'s1','gpt',10,2,8,0,0,1000,1.0,'2026-05-01T12:00:00Z'),
 		 (2,'s1','gpt',5,1,0,0,0,500,2.0,'2026-05-01T13:00:00Z');
 	`)
 	if err != nil {
@@ -56,7 +56,7 @@ func TestBillingRegimeByDate(t *testing.T) {
 	if res.Snapshot.BillingRegime != "legacy-premium-requests" {
 		t.Fatalf("regime=%s", res.Snapshot.BillingRegime)
 	}
-	if res.Snapshot.Tokens.Input == nil || *res.Snapshot.Tokens.Input != 15 {
+	if res.Snapshot.Tokens.Input == nil || *res.Snapshot.Tokens.Input != 7 || *res.Snapshot.Tokens.CacheRead != 8 { // 10 + 5, of which 8 cached
 		t.Fatalf("input=%v", res.Snapshot.Tokens.Input)
 	}
 

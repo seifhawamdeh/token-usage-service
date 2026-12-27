@@ -17,7 +17,7 @@ import (
 
 const (
 	VendorName = "github-copilot"
-	Version    = "1"
+	Version    = "2" // 2: input excludes cached tokens
 )
 
 // Default AI Credits cutover (UTC). Pre-cutover → legacy-premium-requests.
@@ -201,6 +201,12 @@ func (a *Adapter) Parse(ctx context.Context, src model.SourceDescriptor) model.P
 		detail["total_nano_aiu"] = sumNano
 	}
 	raw, _ := json.Marshal(detail)
+
+	// Copilot counts cached tokens inside input. Keep input fresh-only, so they
+	// are not charged a second time at the full input price.
+	if haveIn && haveCR {
+		sumIn = max(sumIn-sumCR, 0)
+	}
 
 	snap := &model.BurnSnapshot{
 		Vendor:            VendorName,

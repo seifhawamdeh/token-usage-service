@@ -125,6 +125,7 @@ Same accounting as `claude-code`, from `~/.claude-2/projects/**/*.jsonl` and orp
 - **DB:** `~/.copilot/session-store.db` → `assistant_usage_events`
 - **Identity:** `session_id`; path `{db}#session:{id}`
 - **Aggregate:** **sum** additive event token columns
+- **Input is fresh-only:** Copilot counts cached tokens inside `input_tokens`, so `input - cache_read` → input; `reasoning_tokens` is part of `output_tokens`
 - **Always store** `request_multiplier` sum and `total_nano_aiu` sum in `usage_detail`
 - **`total_nano_aiu`:** nano AI units (billing), not tokens/USD; credits ≈ `/ 1e9` (confirm before UI)
 - **Regime:** `legacy-premium-requests` if session time &lt; `2026-06-01T00:00:00Z` (or `COPILOT_FORCE_LEGACY_PREMIUM_REQUESTS`); else `ai-credits`

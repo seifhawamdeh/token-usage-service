@@ -240,6 +240,18 @@ LEFT JOIN LATERAL (
     LIMIT 1
 ) c ON TRUE;
 
+-- Copilot counts cached tokens inside input, like Gemini in 021. Adapter version
+-- 2 stores them apart, so only older rows are corrected, and only once.
+UPDATE burn_usage_ledger l
+SET delta_tokens_input = l.delta_tokens_input - COALESCE(l.delta_tokens_cache_read, 0),
+    total_tokens_input = l.total_tokens_input - l.total_tokens_cache_read
+FROM burn_snapshots s
+WHERE s.source_id = l.source_id AND s.vendor = 'github-copilot' AND s.adapter_version = '1'
+  AND l.total_tokens_input >= l.total_tokens_cache_read;
+UPDATE burn_snapshots
+SET tokens_input = GREATEST(tokens_input - COALESCE(tokens_cache_read, 0), 0), adapter_version = '2'
+WHERE vendor = 'github-copilot' AND adapter_version = '1';
+
 -- Rebuild deltas of the counters corrected in 019 and 021. A revision recorded
 -- between two program versions compared an old total with a corrected one.
 WITH revisions AS (
