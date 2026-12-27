@@ -163,8 +163,14 @@ against the preceding revision, leaving existing rated values and all usage
 counters untouched. Adding catalog prices alone updates the snapshot view but
 does not update the stored ledger used by the daily chart.
 
-After a future catalog update, run `014_repair_unpriced_ledger.sql` inside a
-transaction to repair still-null ledger costs. It is safe to repeat. Verify the
+After a catalog or manual price change, run
+`psql -X -1 -v ON_ERROR_STOP=1 -f scripts/repair-ledger-costs.sql` to re-rate
+the stored ledger. It is safe to repeat. Do not rerun migration `014`: it would
+replace the current rating view with an older one.
+
+Reasoning tokens are charged by tool (migration `022`): Claude Code and Codex
+report them inside output, so they cost nothing extra; Gemini CLI and
+Antigravity report them apart, so they are charged at the output price. Verify the
 repair logic with `psql -X -v ON_ERROR_STOP=1 -f scripts/tests/rated-costs.sql`;
 that test rolls back all changes.
 

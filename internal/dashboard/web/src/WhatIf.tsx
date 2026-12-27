@@ -30,9 +30,7 @@ export default function WhatIf() {
     const totals = new Map<string, { now: number; then: number }>(), add = (m: string, k: "now" | "then", v: number) => { const t = totals.get(m) ?? { now: 0, then: 0 }; t[k] += v; totals.set(m, t); };
     for (const s of priced) {
       const own = find(s.price_key), target = moved.has(s.id) ? find(to) : undefined;
-      // Google reports thinking apart from output; most others already count it inside.
-      const apart = own?.provider === "google" && !target?.reasoning;
-      const parts = target ? costParts(apart ? { ...s, output: s.output + s.reasoning, reasoning: 0 } : s, target) : own ? costParts(s, own) : [];
+      const price = target ?? own, parts = price ? costParts(s, price) : [];
       const part = (n: string) => parts.find((p) => p[0] === n)?.[1] ?? 0;
       const base = target ? parts.reduce((t, p) => t + p[1], 0) : s.cost!;
       add(s.price_key, "now", s.cost!);

@@ -50,7 +50,7 @@ export default function Prices({ preset }: { preset: Preset }) {
               return (
                 <tr key={`${p.model} ${p.from} ${p.manual}`}>
                   <td className="mid" title={p.model}>{p.model}</td><td>{p.manual ? <b>You</b> : "Built in"}</td><td>{from === null ? "All usage" : shortDay(from)}</td>
-                  {FIELDS.map(([k]) => <td key={k} className="num">{k === "reasoning" && !p[k] ? "In output" : rate(p[k])}</td>)}
+                  {FIELDS.map(([k]) => <td key={k} className="num">{k === "reasoning" && !p[k] ? "As output" : rate(p[k])}</td>)}
                   <td className="num">{g ? usd(sum(g.items)) : "—"}</td>
                   <td className="num"><button className="link" onClick={() => edit(p)}>{p.manual ? "Edit" : "Override"}</button>
                     {p.manual && <> <button className="link" onClick={() => act(() => api(`/api/prices?${new URLSearchParams({ model: p.model, from: p.from })}`, undefined, "DELETE"), `Your price for ${p.model} was removed.`, () => api("/api/prices", p))}>Remove</button></>}</td>
@@ -86,7 +86,7 @@ function PriceForm({ draft, fixed, names, onClose }: { draft: Draft; fixed: bool
       <div>
         {FIELDS.map(([k, n]) => (
           <label key={k}>{n}<input type="number" min={0} max={999999} step="any" inputMode="decimal" placeholder="0.00" required={k === "input" || k === "output"} autoFocus={k === "input" && (fixed || Boolean(draft.model))} value={d[k]} onChange={(e) => setD({ ...d, [k]: e.target.value })} />
-            <small>{k === "input" || k === "output" ? "Required" : k === "reasoning" ? "Only if billed apart from output" : k === "cache_write_1h" ? "Empty uses the 5 min price" : "Empty means free"}</small></label>
+            <small>{k === "input" || k === "output" ? "Required" : k === "reasoning" ? "Empty uses the output price, if billed apart" : k === "cache_write_1h" ? "Empty uses the 5 min price" : "Empty means free"}</small></label>
         ))}
       </div>
       <p><button className="btn" disabled={saving}>{saving ? "Saving…" : "Save price"}</button><button type="button" className="link" onClick={onClose}>Cancel</button></p>

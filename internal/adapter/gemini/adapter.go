@@ -82,12 +82,12 @@ func (a *Adapter) Discover(ctx context.Context) ([]model.SourceDescriptor, error
 }
 
 type tokensObj struct {
-	Input     *int64 `json:"input"`
-	Output    *int64 `json:"output"`
-	Cached    *int64 `json:"cached"`
-	Thoughts  *int64 `json:"thoughts"`
-	Tool      *int64 `json:"tool"`
-	Total     *int64 `json:"total"`
+	Input    *int64 `json:"input"`
+	Output   *int64 `json:"output"`
+	Cached   *int64 `json:"cached"`
+	Thoughts *int64 `json:"thoughts"`
+	Tool     *int64 `json:"tool"`
+	Total    *int64 `json:"total"`
 }
 
 type msgLine struct {
@@ -107,13 +107,13 @@ func (a *Adapter) Parse(_ context.Context, src model.SourceDescriptor) model.Par
 	defer f.Close()
 
 	var (
-		sumIn, sumOut, sumCache, sumThink, sumTotal, sumTool int64
+		sumIn, sumOut, sumCache, sumThink, sumTotal, sumTool       int64
 		haveIn, haveOut, haveCache, haveThink, haveTotal, haveTool bool
-		lastModel string
-		models    = map[string]struct{}{}
-		started, last *time.Time
-		sessionID string
-		msgCount  int
+		lastModel                                                  string
+		models                                                     = map[string]struct{}{}
+		started, last                                              *time.Time
+		sessionID                                                  string
+		msgCount                                                   int
 	)
 
 	sc := bufio.NewScanner(f)
