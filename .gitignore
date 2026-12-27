@@ -24,6 +24,7 @@ backups/
 .codex/
 .cursor/
 .mcp.json
+.zagent/
 
 # Editor lock files
 .~lock.*

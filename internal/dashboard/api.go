@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -100,11 +101,17 @@ func (a *API) runIssues(ctx context.Context, runID int64) ([]map[string]any, err
 
 func (a *API) Projects(w http.ResponseWriter, r *http.Request) {
 	rows, err := a.DB.QueryContext(r.Context(), `
-		SELECT project, count(*)::bigint
-		FROM v_burn_usage_rated
-		WHERE project IS NOT NULL
-		GROUP BY project
-		ORDER BY project
+		WITH names AS (
+			SELECT name FROM projects
+			UNION SELECT project FROM project_remotes
+			UNION SELECT project FROM project_cwds
+		)
+		SELECT n.name, count(v.source_id)::bigint
+		FROM names n
+		LEFT JOIN v_burn_usage_rated v ON v.project = n.name
+		WHERE trim(n.name) <> ''
+		GROUP BY n.name
+		ORDER BY n.name
 	`)
 	if err != nil {
 		writeErr(w, 500, err.Error())
@@ -123,6 +130,61 @@ func (a *API) Projects(w http.ResponseWriter, r *http.Request) {
 		out = append(out, map[string]any{"project": project, "sources": sources})
 	}
 	writeJSON(w, 200, out)
+}
+
+// SaveProject creates a catalog entry or renames a project and all its mappings.
+func (a *API) SaveProject(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name     string `json:"name"`
+		Previous string `json:"previous"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, 400, "invalid project request")
+		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" || req.Name == "(unmapped)" {
+		writeErr(w, 400, "enter a project name other than (unmapped)")
+		return
+	}
+	tx, err := a.DB.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	defer tx.Rollback()
+	var exists bool
+	err = tx.QueryRowContext(r.Context(), `SELECT EXISTS (
+		SELECT name FROM projects WHERE name = $1
+		UNION SELECT project FROM project_remotes WHERE project = $1
+		UNION SELECT project FROM project_cwds WHERE project = $1
+	)`, req.Name).Scan(&exists)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if exists && req.Name != req.Previous {
+		writeErr(w, 409, "a project with that name already exists")
+		return
+	}
+	_, err = tx.ExecContext(r.Context(), `INSERT INTO projects (name) VALUES ($1) ON CONFLICT DO NOTHING`, req.Name)
+	if err == nil && req.Previous != "" && req.Previous != req.Name {
+		_, err = tx.ExecContext(r.Context(), `UPDATE project_remotes SET project = $1 WHERE project = $2`, req.Name, req.Previous)
+		if err == nil {
+			_, err = tx.ExecContext(r.Context(), `UPDATE project_cwds SET project = $1 WHERE project = $2`, req.Name, req.Previous)
+		}
+		if err == nil {
+			_, err = tx.ExecContext(r.Context(), `DELETE FROM projects WHERE name = $1`, req.Previous)
+		}
+	}
+	if err == nil {
+		err = tx.Commit()
+	}
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]string{"status": "ok"})
 }
 
 func (a *API) Remotes(w http.ResponseWriter, r *http.Request) {
@@ -437,7 +499,7 @@ func (a *API) Daily(w http.ResponseWriter, r *http.Request) {
 		FROM burn_usage_ledger l
 		LEFT JOIN path_remotes pr ON pr.host_id = l.host_id AND pr.source_path = l.source_path
 		LEFT JOIN project_remotes proj_rem ON proj_rem.remote_url = pr.remote_url
-		LEFT JOIN project_cwds proj_cwd ON proj_cwd.host_id = l.host_id AND proj_cwd.cwd = l.cwd
+		LEFT JOIN LATERAL resolve_directory_project(l.host_id, l.cwd) proj_cwd ON TRUE
 		WHERE ($1 = '' OR l.host_id = $1)
 		  AND ($3 = '' OR COALESCE(proj_rem.project, proj_cwd.project, '(unmapped)') = $3)
 		  AND l.occurred_at >= (CURRENT_TIMESTAMP - make_interval(days => $2))
@@ -549,7 +611,7 @@ func (a *API) Ledger(w http.ResponseWriter, r *http.Request) {
 		FROM burn_usage_ledger l
 		LEFT JOIN path_remotes pr ON pr.host_id = l.host_id AND pr.source_path = l.source_path
 		LEFT JOIN project_remotes proj_rem ON proj_rem.remote_url = pr.remote_url
-		LEFT JOIN project_cwds proj_cwd ON proj_cwd.host_id = l.host_id AND proj_cwd.cwd = l.cwd
+		LEFT JOIN LATERAL resolve_directory_project(l.host_id, l.cwd) proj_cwd ON TRUE
 		WHERE ($1 = '' OR l.host_id = $1)
 		  AND ($2 = '' OR COALESCE(proj_rem.project, proj_cwd.project, '(unmapped)') = $2)
 		  AND ($3 = '' OR to_char((l.occurred_at AT TIME ZONE 'UTC') + make_interval(hours => $5), 'YYYY-MM-DD') = $3)
@@ -593,10 +655,11 @@ func (a *API) Ledger(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) Machines(w http.ResponseWriter, r *http.Request) {
 	rows, err := a.DB.QueryContext(r.Context(), `
-		SELECT host_id, count(*)::bigint, max(COALESCE(ingested_at, last_event_at, started_at))
-		FROM v_burn_usage_rated
-		GROUP BY host_id
-		ORDER BY host_id
+		SELECT s.host_id, count(*)::bigint, GREATEST(max(s.ingested_at), (
+			SELECT max(run.completed_at) FROM burn_ingest_runs run WHERE run.host_id = s.host_id))
+		FROM burn_snapshots s
+		GROUP BY s.host_id
+		ORDER BY s.host_id
 	`)
 	if err != nil {
 		writeErr(w, 500, err.Error())
@@ -633,6 +696,15 @@ func queryInt(r *http.Request, key string, def int) int {
 	}
 	if n > 500 {
 		return 500
+	}
+	return n
+}
+
+// queryEpoch reads a Unix time in seconds; 0 means no limit.
+func queryEpoch(r *http.Request, key string) int64 {
+	n, err := strconv.ParseInt(r.URL.Query().Get(key), 10, 64)
+	if err != nil || n < 0 {
+		return 0
 	}
 	return n
 }
@@ -827,10 +899,12 @@ func (a *API) WorkstyleTopCommands(w http.ResponseWriter, r *http.Request) {
 		SELECT display, count(*)::bigint
 		FROM workstyle_command_history
 		WHERE ($1 = '' OR host_id = $1)
+		  AND ($3::bigint = 0 OR occurred_at >= to_timestamp($3::bigint))
+		  AND ($4::bigint = 0 OR occurred_at < to_timestamp($4::bigint))
 		GROUP BY display
 		ORDER BY count(*) DESC, display
 		LIMIT $2
-	`, machine, limit)
+	`, machine, limit, queryEpoch(r, "from"), queryEpoch(r, "to"))
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -889,9 +963,11 @@ func (a *API) WorkstylePrompts(w http.ResponseWriter, r *http.Request) {
 		SELECT host_id, session_id, occurred_at, text
 		FROM workstyle_prompt_history
 		WHERE ($1 = '' OR host_id = $1)
+		  AND ($3::bigint = 0 OR occurred_at >= to_timestamp($3::bigint))
+		  AND ($4::bigint = 0 OR occurred_at < to_timestamp($4::bigint))
 		ORDER BY occurred_at DESC
 		LIMIT $2
-	`, machine, limit)
+	`, machine, limit, queryEpoch(r, "from"), queryEpoch(r, "to"))
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -923,9 +999,11 @@ func (a *API) WorkstyleCavemanSavingsDetail(w http.ResponseWriter, r *http.Reque
 			output_tokens, est_saved_tokens, est_saved_usd
 		FROM workstyle_caveman_savings
 		WHERE ($1 = '' OR host_id = $1)
+		  AND ($3::bigint = 0 OR occurred_at >= to_timestamp($3::bigint))
+		  AND ($4::bigint = 0 OR occurred_at < to_timestamp($4::bigint))
 		ORDER BY occurred_at DESC
 		LIMIT $2
-	`, machine, limit)
+	`, machine, limit, queryEpoch(r, "from"), queryEpoch(r, "to"))
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -964,10 +1042,12 @@ func (a *API) WorkstyleJobEvents(w http.ResponseWriter, r *http.Request) {
 		SELECT host_id, job_id, occurred_at, COALESCE(state, ''), COALESCE(detail, ''), COALESCE(text, '')
 		FROM workstyle_job_events
 		WHERE ($1 = '' OR host_id = $1)
+		  AND ($4::bigint = 0 OR occurred_at >= to_timestamp($4::bigint))
+		  AND ($5::bigint = 0 OR occurred_at < to_timestamp($5::bigint))
 		  AND ($2 = '' OR job_id = $2)
 		ORDER BY occurred_at DESC, id DESC
 		LIMIT $3
-	`, machine, jobID, limit)
+	`, machine, jobID, limit, queryEpoch(r, "from"), queryEpoch(r, "to"))
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -992,11 +1072,11 @@ func (a *API) WorkstyleJobEvents(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) Cwds(w http.ResponseWriter, r *http.Request) {
 	rows, err := a.DB.QueryContext(r.Context(), `
-		SELECT bs.host_id, bs.cwd, p.project, count(distinct bs.source_id)::bigint AS snapshots
+		SELECT bs.host_id, bs.cwd, p.project, p.mapped_cwd, count(distinct bs.source_id)::bigint AS snapshots
 		FROM burn_snapshots bs
-		LEFT JOIN project_cwds p ON p.host_id = bs.host_id AND p.cwd = bs.cwd
+		LEFT JOIN LATERAL resolve_directory_project(bs.host_id, bs.cwd) p ON TRUE
 		WHERE bs.cwd IS NOT NULL AND bs.cwd <> ''
-		GROUP BY bs.host_id, bs.cwd, p.project
+		GROUP BY bs.host_id, bs.cwd, p.project, p.mapped_cwd
 		ORDER BY bs.cwd
 	`)
 	if err != nil {
@@ -1008,18 +1088,19 @@ func (a *API) Cwds(w http.ResponseWriter, r *http.Request) {
 	out := []map[string]any{}
 	for rows.Next() {
 		var hostID, cwd string
-		var project sql.NullString
+		var project, mappedCwd sql.NullString
 		var snapshots int64
 
-		if err := rows.Scan(&hostID, &cwd, &project, &snapshots); err != nil {
+		if err := rows.Scan(&hostID, &cwd, &project, &mappedCwd, &snapshots); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
 		out = append(out, map[string]any{
-			"host_id":   hostID,
-			"cwd":       cwd,
-			"project":   nullString(project),
-			"snapshots": snapshots,
+			"host_id":    hostID,
+			"cwd":        cwd,
+			"project":    nullString(project),
+			"mapped_cwd": nullString(mappedCwd),
+			"snapshots":  snapshots,
 		})
 	}
 	writeJSON(w, 200, out)
@@ -1031,16 +1112,25 @@ func (a *API) MapCwd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		HostID  string `json:"host_id"`
-		Cwd     string `json:"cwd"`
-		Project string `json:"project"`
+		HostID          string `json:"host_id"`
+		Cwd             string `json:"cwd"`
+		Project         string `json:"project"`
+		IncludeChildren bool   `json:"include_children"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	req.Cwd = strings.TrimSpace(req.Cwd)
+	req.HostID = strings.TrimSpace(req.HostID)
+	req.Project = strings.TrimSpace(req.Project)
 	if req.Cwd == "" {
 		writeErr(w, 400, "cwd is required")
+		return
+	}
+	normalized := strings.ReplaceAll(req.Cwd, "\\", "/")
+	if !strings.HasPrefix(normalized, "/") && !(len(normalized) >= 3 && normalized[1] == ':' && normalized[2] == '/') {
+		writeErr(w, 400, "use an absolute directory path, such as /home/user/project or C:/projects/app")
 		return
 	}
 	if req.HostID == "" {
@@ -1056,13 +1146,38 @@ func (a *API) MapCwd(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		_, err := a.DB.ExecContext(r.Context(), `
-			INSERT INTO project_cwds (host_id, cwd, project) VALUES ($1, $2, $3)
-			ON CONFLICT (host_id, cwd) DO UPDATE SET project = EXCLUDED.project
-		`, req.HostID, req.Cwd, req.Project)
+			INSERT INTO project_cwds (host_id, cwd, project, include_children) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (host_id, cwd) DO UPDATE SET project = EXCLUDED.project, include_children = EXCLUDED.include_children
+		`, req.HostID, req.Cwd, req.Project, req.IncludeChildren)
 		if err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
 	}
 	writeJSON(w, 200, map[string]string{"status": "ok"})
+}
+
+// DirectoryRules includes manually entered directories even before usage exists.
+func (a *API) DirectoryRules(w http.ResponseWriter, r *http.Request) {
+	rows, err := a.DB.QueryContext(r.Context(), `SELECT host_id, cwd, project, include_children FROM project_cwds ORDER BY host_id, cwd`)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var host, cwd, project string
+		var children bool
+		if err := rows.Scan(&host, &cwd, &project, &children); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		out = append(out, map[string]any{"host_id": host, "cwd": cwd, "project": project, "include_children": children})
+	}
+	if err := rows.Err(); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, out)
 }
