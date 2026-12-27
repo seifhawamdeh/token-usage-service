@@ -121,9 +121,9 @@ export const priceOf = (prices: Price[], key: string) => {
   const today = new Date().toISOString().slice(0, 10);
   return prices.find((p) => p.model === key && p.from <= today);
 };
-/** Tools that report reasoning apart from output. Claude Code and Codex count it inside. */
+/** Gemini, Antigravity and OpenCode report reasoning apart from output. The others count it inside. */
 const reasoningRate = (vendor: string, p: Price) =>
-  vendor.startsWith("claude-code") || vendor === "codex" ? 0 : vendor === "gemini" || vendor === "antigravity" ? p.reasoning || p.output : p.reasoning ?? p.output;
+  ["gemini", "antigravity", "opencode"].includes(vendor) ? p.reasoning || p.output : 0;
 /** Same formula as v_burn_usage_rated, without long-context premiums. */
 export function costParts(s: Session, p: Price): [string, number][] {
   const w5 = p.cache_write ?? 0, per = (tokens: number, rate: number | null) => (tokens * (rate ?? 0)) / 1e6;

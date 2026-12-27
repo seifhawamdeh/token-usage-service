@@ -38,6 +38,8 @@ func TestReasoningAndCacheRates(t *testing.T) {
 		{"claude-code-2", "claude-opus-5", 5 + 25 + 0.5},
 		{"codex", "gpt-5.5", 5 + 30 + 0.5},
 		{"antigravity", "claude-sonnet-5-5", 2 + 10 + 0.1 + 10},
+		{"opencode", "gpt-6.2-sol", 2 + 10 + 0.1 + 10},
+		{"github-copilot", "gpt-5.5", 5 + 30 + 0.5},
 		{"gemini", "gemini-2.5-pro", 1.25 + 10 + 0.125 + 10},
 	} {
 		id := c.vendor

@@ -6,8 +6,8 @@ SET cache_read_usd_per_mtok = input_usd_per_mtok
 WHERE provider = 'google' AND cache_read_usd_per_mtok IS NULL;
 
 -- Whether reasoning is part of output depends on the tool, not on the model:
--- Claude Code and Codex report it inside output, so it must not be charged
--- again. Gemini and Antigravity report it apart, at the output price.
+-- Gemini, Antigravity and OpenCode report it apart, at the output price. The
+-- others report it inside output, so it must not be charged again.
 -- Same as 020, except for reasoning.
 CREATE OR REPLACE VIEW v_burn_usage_rated AS
 WITH resolved AS (
@@ -137,10 +137,9 @@ SELECT
                     )
             END
           + COALESCE(r.tokens_reasoning, 0) * CASE
-                WHEN r.vendor LIKE 'claude-code%' OR r.vendor = 'codex' THEN 0
-                WHEN r.vendor IN ('gemini', 'antigravity')
+                WHEN r.vendor IN ('gemini', 'antigravity', 'opencode')
                     THEN COALESCE(NULLIF(c.reasoning_usd_per_mtok, 0), c.output_usd_per_mtok, 0)
-                ELSE COALESCE(c.reasoning_usd_per_mtok, c.output_usd_per_mtok, 0)
+                ELSE 0
             END
         ) / 1000000.0
     END AS rated_cost_usd
@@ -224,10 +223,9 @@ SELECT r.id, r.source_id, r.recorded_at,
                     )
             END
           + COALESCE(r.total_tokens_reasoning, 0) * CASE
-                WHEN r.vendor LIKE 'claude-code%' OR r.vendor = 'codex' THEN 0
-                WHEN r.vendor IN ('gemini', 'antigravity')
+                WHEN r.vendor IN ('gemini', 'antigravity', 'opencode')
                     THEN COALESCE(NULLIF(c.reasoning_usd_per_mtok, 0), c.output_usd_per_mtok, 0)
-                ELSE COALESCE(c.reasoning_usd_per_mtok, c.output_usd_per_mtok, 0)
+                ELSE 0
             END
         ) / 1000000.0
     END AS rated_cost_usd

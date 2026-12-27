@@ -168,9 +168,9 @@ After a catalog or manual price change, run
 the stored ledger. It is safe to repeat. Do not rerun migration `014`: it would
 replace the current rating view with an older one.
 
-Reasoning tokens are charged by tool (migration `022`): Claude Code and Codex
-report them inside output, so they cost nothing extra; Gemini CLI and
-Antigravity report them apart, so they are charged at the output price. Verify the
+Reasoning tokens are charged by tool (migration `022`): Gemini CLI, Antigravity
+and OpenCode report them apart, so they are charged at the output price. The
+other tools report them inside output, so they cost nothing extra. Verify the
 repair logic with `psql -X -v ON_ERROR_STOP=1 -f scripts/tests/rated-costs.sql`;
 that test rolls back all changes.
 
