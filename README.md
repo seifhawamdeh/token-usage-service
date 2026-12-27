@@ -79,17 +79,33 @@ go run ./cmd/dashboard
 
 Optional: `DASHBOARD_ADDR=:9090`. Uses the same `DATABASE_URL` / `.env` as ingest.
 
-Tabs: **Home** (totals, by-vendor/model/project breakdowns), **Daily**
-(per-day chart with drill-down into that day's snapshots), **Machines**
-(per-host snapshot counts and last sync time), and **Configs** (map a
-Git remote or work directory to a project name). The machine and project
-selectors filter every total, chart, and snapshot list.
+After upgrading, run `go run ./cmd/ingest migrate` once: it applies the database
+migrations the dashboard needs.
+
+Every page has the same date filter: today, 7, 30 or 90 days, all time, or your
+own dates.
+
+- **Explore**: cost over time by tool. Drag across the chart to pick days.
+- **Sessions**: every session in one sortable, searchable table.
+- **Projects**: cost per project, and which Git remotes and directories count towards it.
+- **What if**: replay your usage on another model, and check what subscriptions are worth.
+- **Prices**: add, change or remove model prices by hand.
+- **Rhythm**: when you work, your most used commands and recent prompts.
+- **Inbox**: things that need a decision, such as models without a price,
+  directories without a project, possible duplicates and sync problems.
+
+Prices you enter are stored in `manual_model_costs`. They win over the built-in
+catalog from their start date onwards, and costs update immediately.
+
+The dashboard has no login, and it can change projects, prices and settings.
+Keep it on a private address.
 
 ## Supported sources
 
 | Adapter | Default source | Usage behavior |
 | --- | --- | --- |
 | `claude-code` | `~/.claude/projects/**/*.jsonl` | Dedupes streamed-chunk lines by `message.id`, then sums usage |
+| `claude-code-2` | `~/.claude-2/projects/**/*.jsonl` | A second Claude Code profile, same accounting as `claude-code`. Set its folder with `CLAUDE_2_HOME` |
 | `codex` | `~/.codex/**/rollout-*.jsonl` | Finds normal/background sessions and sums the peak `total_token_usage` of each compaction segment; input excludes cache overlap |
 | `opencode` | `~/.local/share/opencode/opencode.db` | Reads session token fields |
 | `github-copilot` | `~/.copilot/session-store.db` | Aggregates events with date-aware billing semantics |
@@ -167,19 +183,21 @@ The summary reports scanned, unchanged, parsed, upserted, skipped, deferred, and
 | `burn_ingest_runs` / `burn_ingest_issues` | Per-run status, counters, and parser or adapter warnings/errors |
 | `burn_checkpoints` | Source comparison values and processing signature |
 | `path_remotes` | Source paths, repository roots, and discovered Git remotes (normalized: SSH/`.git` forms collapse to one URL) |
-| `project_remotes` | Git remote URL → project name, user-mapped in the dashboard's Configs tab |
-| `project_cwds` | `(host_id, work directory)` → project name, user-mapped in the dashboard's Configs tab |
+| `project_remotes` | Git remote URL → project name, mapped on the dashboard's Projects page or in its Inbox |
+| `project_cwds` | `(host_id, work directory)` → project name, mapped on the dashboard's Projects page or in its Inbox |
 | `model_costs` | USD-per-1M-token rate card by `model_key` with dated `[effective_from, effective_to)` periods |
+| `manual_model_costs` | Prices entered in the dashboard; they win over `model_costs` from their start date |
+| `inbox_reviews` / `vendor_plans` | Dismissed Inbox items, and monthly subscription prices |
 | `model_cost_aliases` | Vendor/display labels → `model_key` |
 | `burn_duplicate_groups` / `burn_duplicate_members` | Recomputed on every ingest: groups of likely-duplicate snapshots and which one is canonical |
 | `raw_workstyle_logs` | Raw slash-command and prompt history lines (no token/cost data), staged by `cmd/loadworkstyle` |
-| `workstyle_command_history` / `workstyle_prompt_history` / `workstyle_session_index` / `workstyle_caveman_savings` / `workstyle_job_events` | Typed work-pattern tables parsed from `raw_workstyle_logs` by `cmd/parseworkstyle`; surfaced on the dashboard's Workstyle tab |
+| `workstyle_command_history` / `workstyle_prompt_history` / `workstyle_session_index` / `workstyle_caveman_savings` / `workstyle_job_events` | Typed work-pattern tables parsed from `raw_workstyle_logs` by `cmd/parseworkstyle`; shown on the dashboard's Rhythm page |
 
 Query **`v_burn_usage_rated`** for snapshots plus `rated_cost_usd`. Details: catalog periods, Anthropic 5m/1h cache windows, long-context tiers, and accuracy bands — [cost and accuracy](docs/cost-and-accuracy.md).
 
 Source identity includes the host, adapter, and source path. Reprocessing updates the existing snapshot for that identity. Adapter and schema versions participate in checkpoint comparison.
 
-**Snapshots represent individual sources; aggregate totals are not automatically deduplicated.** Copies, branches, resumed files, and overlapping exports can repeat usage. A duplicate-detection pass (`internal/dedup`) runs on every ingest, grouping likely duplicates by shared `provider_session_id` or by overlapping host+cwd+time windows, and picks a canonical snapshot per group (`burn_duplicate_groups` / `burn_duplicate_members`, exposed as `duplicate_group_id` / `is_canonical` / `duplicate_basis` / `duplicate_confidence` on `v_burn_usage_rated` and via the dashboard's Duplicates view) — but totals still include non-canonical rows unless you filter on `is_canonical` yourself. Missing values mean unknown usage, not zero consumption. The ledger begins at migration time; a source's first recorded revision contributes its current cumulative total, and later revisions contribute deltas.
+**Snapshots represent individual sources; aggregate totals are not automatically deduplicated.** Copies, branches, resumed files, and overlapping exports can repeat usage. A duplicate-detection pass (`internal/dedup`) runs on every ingest and groups files of the same vendor that share a `provider_session_id`. Subagent transcripts carry their parent's session ID but are separate usage, so they are only grouped with copies of the same transcript. Each group gets a primary snapshot (`burn_duplicate_groups` / `burn_duplicate_members`, exposed as `duplicate_group_id` / `is_canonical` / `duplicate_basis` / `duplicate_confidence` on `v_burn_usage_rated` and in the dashboard's Inbox). Groups are review hints: totals include every row, and filtering on `is_canonical` can drop real usage, because two files may share only part of their history. Missing values mean unknown usage, not zero consumption. The ledger begins at migration time; a source's first recorded revision contributes its current cumulative total, and later revisions contribute deltas.
 
 ## Scheduling
 
@@ -211,10 +229,14 @@ Stored data includes full source paths, optional workspace metadata, and Git rem
 Run adapter tests and build the CLI and dashboard:
 
 ```bash
+npm --prefix internal/dashboard/web ci
+npm --prefix internal/dashboard/web run build   # the dashboard embeds this
 go test ./...
 go build -o ./bin/token-usage-ingest ./cmd/ingest
 go build -o ./bin/token-usage-dashboard ./cmd/dashboard
 ```
+
+Database tests are skipped unless `PROJECT_CATALOG_TEST_DB` points to an empty throwaway PostgreSQL database.
 
 ## Documentation
 
@@ -230,4 +252,4 @@ go build -o ./bin/token-usage-dashboard ./cmd/dashboard
 | [Windows installation](docs/service-installation-windows.md) | Task Scheduler via GUI or PowerShell |
 | [Scheduling guide](deploy/systemd/README.md) | Timer installation and operations |
 
-Current implementation includes the one-shot CLI, PostgreSQL storage, the adapters above, the read-only dashboard, and systemd units. Git storage, cross-source deduplication, and Cursor session-to-usage linking remain deferred.
+Current implementation includes the one-shot CLI, PostgreSQL storage, the adapters above, the dashboard, and systemd units. Git storage, cross-source deduplication, and Cursor session-to-usage linking remain deferred.
