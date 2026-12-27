@@ -9,7 +9,7 @@ BIN_DIR="$HOME/.local/bin"
 UNIT_DIR="$HOME/.config/systemd/user"
 ENV_FILE="$REPO_DIR/.env"
 
-ALL_VENDORS=(claude-code codex opencode github-copilot gemini antigravity cursor cursor-usage)
+ALL_VENDORS=(claude-code claude-code-2 codex opencode github-copilot gemini antigravity cursor cursor-usage)
 
 bold() { printf '\033[1m%s\033[0m\n' "$1"; }
 info() { printf '  %s\n' "$1"; }

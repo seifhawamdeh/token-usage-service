@@ -51,7 +51,7 @@ internal/
     claudecode/ codex/ opencode/ githubcopilot/
     antigravity/ gemini/ cursor/ cursorusage/
   pipeline/                 discover → compare → parse → upsert
-  dedup/                    duplicate-group detection (provider_session_id, host+cwd+time-window)
+  dedup/                    duplicate-group detection (provider_session_id, subagent-aware)
   pathremote/               git rev-parse / remote get-url
   sink/postgres/            DB + embedded migrations
   dashboard/                API handlers + embedded static UI
@@ -63,6 +63,8 @@ deploy/systemd/             user timer + oneshot service
 | Table | Role |
 | --- | --- |
 | `burn_snapshots` | Latest usage fact per `(host_id, vendor, source_path)` / `source_id` |
+| `manual_model_costs` | Prices entered in the dashboard; combined with `model_costs` in `v_model_costs`, manual first |
+| `inbox_reviews` / `vendor_plans` | Dismissed Inbox items; monthly subscription prices |
 | `burn_checkpoints` | Watermark after successful snapshot write |
 | `path_remotes` | `(host_id, source_path)` → `remote_url`, `repo_root` |
 | `model_costs` | Operator rate card: USD per 1M tokens by `model_key` + **dated** `[effective_from, effective_to)` periods |
@@ -110,12 +112,12 @@ See `.env.example`.
 - Desktop app SQLite as system of record
 - Invoice reconciliation / Analytics UI
 - Whole-disk scan, realtime watchers, multi-writer Git
-- Automatic exclusion of detected duplicates from aggregate totals (detection exists; totals still require filtering on `is_canonical`)
+- Automatic exclusion of detected duplicates from aggregate totals (groups are review hints; filtering on `is_canonical` can drop real usage)
 - Cursor session ↔ usage-event join
 
 ## Deferred
 
 1. Git remote sink (shared pipeline already sink-shaped)
-2. Automatic totals adjustment from detected duplicate groups (detection itself is shipped — see `internal/dedup`, `burn_duplicate_groups`)
+2. Cross-file dedup by message ID, needed before totals can exclude copied history (session-level detection is shipped — see `internal/dedup`, `burn_duplicate_groups`)
 3. Cursor session ↔ usage-event join (CSV lacks composer ids)
 4. Richer active-file / bounded-prefix freshness policies

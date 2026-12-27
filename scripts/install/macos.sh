@@ -12,7 +12,7 @@ ENV_FILE="$REPO_DIR/.env"
 INGEST_LABEL="com.token-usage-service.ingest"
 DASHBOARD_LABEL="com.token-usage-service.dashboard"
 
-ALL_VENDORS=(claude-code codex opencode github-copilot gemini antigravity cursor cursor-usage)
+ALL_VENDORS=(claude-code claude-code-2 codex opencode github-copilot gemini antigravity cursor cursor-usage)
 
 bold() { printf '\033[1m%s\033[0m\n' "$1"; }
 info() { printf '  %s\n' "$1"; }

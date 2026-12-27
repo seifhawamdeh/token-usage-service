@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -89,6 +90,21 @@ func main() {
 		}
 		defer s.Close()
 
+		if cfg.OldHostID != "" {
+			n, err := s.RenameHost(ctx, cfg.OldHostID, cfg.HostID)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "rename host: %v\n", err)
+				os.Exit(3)
+			}
+			if n > 0 {
+				log.Info("renamed host", "sources", n, "to", cfg.HostID)
+			}
+		}
+		if err := renameSecondProfile(ctx, cfg, s, log); err != nil {
+			fmt.Fprintf(os.Stderr, "rename vendor: %v\n", err)
+			os.Exit(3)
+		}
+
 		r := &pipeline.Runner{
 			HostID:   cfg.HostID,
 			Adapters: adapters,
@@ -114,12 +130,36 @@ func main() {
 	}
 }
 
+const secondProfile = "claude-code-2"
+
+var knownVendors = []string{"claude-code", secondProfile, "codex", "opencode", "github-copilot", "gemini", "antigravity", "cursor", "cursor-usage"}
+
+// renameSecondProfile moves this machine's rows from CLAUDE_2_OLD_NAME to
+// claude-code-2. It must run before the sources are read: the vendor is part of
+// source_id, so they would otherwise be stored a second time.
+func renameSecondProfile(ctx context.Context, cfg *config.Config, s *postgres.Sink, log *slog.Logger) error {
+	old := cfg.Claude2OldName
+	if old == "" || !slices.Contains(cfg.EnabledVendors, secondProfile) {
+		return nil
+	}
+	if slices.Contains(knownVendors, old) {
+		return fmt.Errorf("CLAUDE_2_OLD_NAME must not be a built-in vendor name")
+	}
+	n, err := s.RenameVendor(ctx, cfg.HostID, old, secondProfile)
+	if err == nil && n > 0 {
+		log.Info("renamed vendor", "sources", n, "to", secondProfile)
+	}
+	return err
+}
+
 func buildAdapters(cfg *config.Config) ([]adapter.VendorAdapter, error) {
 	var out []adapter.VendorAdapter
 	for _, name := range cfg.EnabledVendors {
 		switch name {
 		case "claude-code":
 			out = append(out, claudecode.New(cfg.ClaudeProjectsRoot, cfg.ClaudeJobsRoot))
+		case secondProfile:
+			out = append(out, claudecode.NewForVendor(secondProfile, cfg.Claude2Home))
 		case "codex":
 			out = append(out, codex.New(cfg.CodexRoot))
 		case "opencode":
@@ -135,8 +175,12 @@ func buildAdapters(cfg *config.Config) ([]adapter.VendorAdapter, error) {
 		case "cursor-usage":
 			out = append(out, cursorusage.New(cfg.CursorUsageReportsDir))
 		default:
-			return nil, fmt.Errorf("unknown adapter %q (known: claude-code, codex, opencode, github-copilot, gemini, antigravity, cursor, cursor-usage)", name)
+			// Skip instead of failing so a stale binary still ingests the vendors it knows.
+			fmt.Fprintf(os.Stderr, "warning: skipping unknown adapter %q (known: %s)\n", name, strings.Join(knownVendors, ", "))
 		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no known adapters in ENABLED_VENDORS %v", cfg.EnabledVendors)
 	}
 	return out, nil
 }

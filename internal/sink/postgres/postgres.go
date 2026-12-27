@@ -11,6 +11,7 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 
+	"github.com/seif/token-usage-service/internal/identity"
 	"github.com/seif/token-usage-service/internal/model"
 	"github.com/seif/token-usage-service/internal/sink"
 )
@@ -96,6 +97,120 @@ func (s *Sink) Migrate(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// RenameVendor moves one host's rows to another vendor name and returns how many
+// sources changed. Other hosts are left alone, because they may still be writing
+// under the old name.
+func (s *Sink) RenameVendor(ctx context.Context, hostID, from, to string) (int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	n, err := renameSources(ctx, tx, hostID, from, hostID, to)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE burn_ingest_issues i SET vendor = $3 FROM burn_ingest_runs run
+		WHERE run.id = i.run_id AND run.host_id = $1 AND i.vendor = $2`, hostID, from, to); err != nil {
+		return 0, fmt.Errorf("rename issues: %w", err)
+	}
+	return n, tx.Commit()
+}
+
+// RenameHost moves everything stored for one host to another host name and
+// returns how many sources changed.
+func (s *Sink) RenameHost(ctx context.Context, from, to string) (int64, error) {
+	if from == to {
+		return 0, nil // otherwise every row would count as its own copy
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	n, err := renameSources(ctx, tx, from, "", to, "")
+	if err != nil {
+		return 0, err
+	}
+	for _, t := range []struct{ table, key string }{
+		// Rows that already exist under the new name win over their old copy.
+		{"path_remotes", "n.source_path = o.source_path"},
+		{"project_cwds", "n.cwd = o.cwd"},
+		{"raw_workstyle_logs", "n.source_path = o.source_path AND n.line_no = o.line_no"},
+		{"workstyle_session_index", "n.session_id = o.session_id"},
+		{"workstyle_command_history", ""}, {"workstyle_prompt_history", ""}, {"workstyle_caveman_savings", ""},
+		{"workstyle_job_events", ""}, {"burn_ingest_runs", ""},
+	} {
+		if t.key != "" {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM `+t.table+` o USING `+t.table+` n
+				WHERE o.host_id = $1 AND n.host_id = $2 AND `+t.key, from, to); err != nil {
+				return 0, fmt.Errorf("remove copies in %s: %w", t.table, err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE `+t.table+` SET host_id = $2 WHERE host_id = $1`, from, to); err != nil {
+			return 0, fmt.Errorf("rename host in %s: %w", t.table, err)
+		}
+	}
+	return n, tx.Commit()
+}
+
+// renameSources gives sources a new host and vendor, and the source_id that
+// follows from them. An empty fromVendor means every vendor, each keeping its
+// name. A source already stored under the new names is the same file read
+// twice, so its old copy is removed.
+func renameSources(ctx context.Context, tx *sql.Tx, fromHost, fromVendor, toHost, toVendor string) (int64, error) {
+	if fromHost == toHost && fromVendor == toVendor {
+		return 0, nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT source_id, vendor, source_path FROM burn_snapshots
+		WHERE host_id = $1 AND ($2 = '' OR vendor = $2)`, fromHost, fromVendor)
+	if err != nil {
+		return 0, err
+	}
+	var oldIDs, newIDs, vendors []string
+	for rows.Next() {
+		var id, vendor, path string
+		if err := rows.Scan(&id, &vendor, &path); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		if fromVendor != "" {
+			vendor = toVendor
+		}
+		oldIDs, vendors = append(oldIDs, id), append(vendors, vendor)
+		newIDs = append(newIDs, identity.SourceID(toHost, vendor, path))
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil || len(oldIDs) == 0 {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `CREATE TEMP TABLE renamed ON COMMIT DROP AS
+		SELECT * FROM unnest($1::text[], $2::text[], $3::text[]) AS r (old_id, new_id, vendor)`, oldIDs, newIDs, vendors); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM burn_snapshots o USING renamed r, burn_snapshots n WHERE o.source_id = r.old_id AND n.source_id = r.new_id`); err != nil {
+		return 0, fmt.Errorf("remove copies: %w", err)
+	}
+	// One statement, so foreign keys are checked only after every table has moved.
+	res, err := tx.ExecContext(ctx, `
+		WITH checkpoints AS (
+			UPDATE burn_checkpoints t SET source_id = r.new_id, host_id = $1, vendor = r.vendor FROM renamed r WHERE t.source_id = r.old_id
+		), ledger AS (
+			UPDATE burn_usage_ledger t SET source_id = r.new_id, host_id = $1, vendor = r.vendor FROM renamed r WHERE t.source_id = r.old_id
+		), members AS (
+			UPDATE burn_duplicate_members t SET source_id = r.new_id FROM renamed r WHERE t.source_id = r.old_id
+		), groups AS (
+			UPDATE burn_duplicate_groups t SET canonical_source_id = r.new_id FROM renamed r WHERE t.canonical_source_id = r.old_id
+		)
+		UPDATE burn_snapshots t SET source_id = r.new_id, host_id = $1, vendor = r.vendor FROM renamed r WHERE t.source_id = r.old_id`, toHost)
+	if err != nil {
+		return 0, fmt.Errorf("rename sources: %w", err)
+	}
+	return res.RowsAffected()
 }
 
 func (s *Sink) LookupCheckpoints(ctx context.Context, hostID, vendor string, paths []string) (map[string]model.Checkpoint, error) {
@@ -351,9 +466,10 @@ func (s *Sink) UpsertPathRemote(ctx context.Context, pr model.PathRemote) error 
 		INSERT INTO path_remotes (host_id, source_path, remote_url, remote_name, repo_root, resolved_at)
 		VALUES ($1,$2,$3,$4,$5, now())
 		ON CONFLICT (host_id, source_path) DO UPDATE SET
-			remote_url = EXCLUDED.remote_url,
+			-- Keep the last known mapping when the repo dir is gone and resolution returns NULL.
+			remote_url = COALESCE(EXCLUDED.remote_url, path_remotes.remote_url),
 			remote_name = EXCLUDED.remote_name,
-			repo_root = EXCLUDED.repo_root,
+			repo_root = COALESCE(EXCLUDED.repo_root, path_remotes.repo_root),
 			resolved_at = now()
 	`, pr.HostID, pr.SourcePath, pr.RemoteURL, pr.RemoteName, pr.RepoRoot)
 	return err

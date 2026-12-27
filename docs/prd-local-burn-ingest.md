@@ -114,7 +114,7 @@ Operators need a durable answer to **“what did agent CLIs burn on this machine
 - Runtime **Go**; sink **Postgres first**, Git later
 - Accounting = **per-source** snapshots; disclose double-count risk
 - Full paths; remotes in **`path_remotes`** (not on snapshot row)
-- Vendors: claude-code, codex, opencode, github-copilot, antigravity, gemini, cursor, cursor-usage
+- Vendors: claude-code, claude-code-2, codex, opencode, github-copilot, antigravity, gemini, cursor, cursor-usage
 - Copilot billing regimes are date/plan-aware
 - Cursor sessions vs cursor-usage CSV are separate facts; Antigravity uses protobuf self-check
 

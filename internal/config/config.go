@@ -11,10 +11,13 @@ import (
 type Config struct {
 	DatabaseURL           string
 	HostID                string
+	OldHostID             string
 	EnabledVendors        []string
 	Sink                  string
 	ClaudeProjectsRoot    string
 	ClaudeJobsRoot        string
+	Claude2Home           string
+	Claude2OldName        string
 	CodexRoot             string
 	OpenCodeDBPath        string
 	CopilotDBPath         string
@@ -36,9 +39,12 @@ func Load(envFiles ...string) (*Config, error) {
 	c := &Config{
 		DatabaseURL:           firstEnv("DATABASE_URL"),
 		HostID:                firstEnv("HOST_ID", "HOST"),
+		OldHostID:             firstEnv("HOST_OLD_ID"),
 		Sink:                  strings.ToLower(firstEnv("SINK", "TOKEN_USAGE_SINK")),
 		ClaudeProjectsRoot:    firstEnv("CLAUDE_PROJECTS_ROOT"),
 		ClaudeJobsRoot:        firstEnv("CLAUDE_JOBS_ROOT"),
+		Claude2Home:           firstEnv("CLAUDE_2_HOME"),
+		Claude2OldName:        firstEnv("CLAUDE_2_OLD_NAME"),
 		CodexRoot:             firstEnv("CODEX_ROOT", "CODEX_SESSIONS_ROOT"),
 		OpenCodeDBPath:        firstEnv("OPENCODE_DB_PATH"),
 		CopilotDBPath:         firstEnv("COPILOT_DB_PATH"),

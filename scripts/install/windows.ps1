@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 $RepoDir = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $BinDir = Join-Path $RepoDir 'bin'
 $EnvFile = Join-Path $RepoDir '.env'
-$AllVendors = @('claude-code', 'codex', 'opencode', 'github-copilot', 'gemini', 'antigravity', 'cursor', 'cursor-usage')
+$AllVendors = @('claude-code', 'claude-code-2', 'codex', 'opencode', 'github-copilot', 'gemini', 'antigravity', 'cursor', 'cursor-usage')
 
 function Write-Step([string]$Text) {
     Write-Host $Text -ForegroundColor Cyan
