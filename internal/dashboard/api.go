@@ -564,16 +564,16 @@ func (a *API) Snapshots(w http.ResponseWriter, r *http.Request) {
 	out := []map[string]any{}
 	for rows.Next() {
 		var (
-			id, machine, vendor, model, path, proj string
-			in, outTok, cr, cw                     sql.NullInt64
-			cw5, cw1h                              sql.NullInt64
-			rated, pcost                           sql.NullFloat64
-			lastAt, startAt                        sql.NullTime
-			ingestedAt                             time.Time
-			isDuplicate                            bool
-			dupBasis                               sql.NullString
-			dupConfidence                          sql.NullFloat64
-			reasoning, total                       int64
+			id, machine, vendor, model, path, proj  string
+			in, outTok, cr, cw                      sql.NullInt64
+			cw5, cw1h                               sql.NullInt64
+			rated, pcost                            sql.NullFloat64
+			lastAt, startAt                         sql.NullTime
+			ingestedAt                              time.Time
+			isDuplicate                             bool
+			dupBasis                                sql.NullString
+			dupConfidence                           sql.NullFloat64
+			reasoning, total                        int64
 			billingRegime, modelProvider, modelsCsv string
 		)
 		if err := rows.Scan(&id, &machine, &vendor, &model, &path, &in, &outTok, &cr, &cw, &cw5, &cw1h, &rated, &pcost, &lastAt, &startAt, &ingestedAt, &proj,
@@ -639,11 +639,11 @@ func (a *API) Ledger(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, map[string]any{
 			"id": id, "machine": machine, "vendor": vendor, "model": model, "source_path": path, "project": proj,
-			"occurred_at":               occurredAt.UTC().Format(time.RFC3339),
-			"delta_tokens_input":        nullInt(in), "delta_tokens_output": nullInt(outTok), "delta_rated_cost_usd": nullFloat(rated),
-			"delta_tokens_cache_read":   nullInt(cr), "delta_tokens_cache_write": nullInt(cw),
+			"occurred_at":        occurredAt.UTC().Format(time.RFC3339),
+			"delta_tokens_input": nullInt(in), "delta_tokens_output": nullInt(outTok), "delta_rated_cost_usd": nullFloat(rated),
+			"delta_tokens_cache_read": nullInt(cr), "delta_tokens_cache_write": nullInt(cw),
 			"delta_tokens_cache_write_5m": nullInt(cw5), "delta_tokens_cache_write_1h": nullInt(cw1h),
-			"delta_tokens_reasoning":    nullInt(reasoning),
+			"delta_tokens_reasoning": nullInt(reasoning),
 		})
 	}
 	if err := rows.Err(); err != nil {
@@ -1023,8 +1023,8 @@ func (a *API) WorkstyleCavemanSavingsDetail(w http.ResponseWriter, r *http.Reque
 		}
 		out = append(out, map[string]any{
 			"host_id": hostID, "session_id": nullString(sessionID),
-			"occurred_at":      occurredAt.UTC().Format(time.RFC3339),
-			"mode": mode, "model": model,
+			"occurred_at": occurredAt.UTC().Format(time.RFC3339),
+			"mode":        mode, "model": model,
 			"output_tokens":    nullInt(outputTok),
 			"est_saved_tokens": nullInt(estSaved),
 			"est_saved_usd":    nullFloat(estSavedUSD),
@@ -1064,7 +1064,7 @@ func (a *API) WorkstyleJobEvents(w http.ResponseWriter, r *http.Request) {
 		out = append(out, map[string]any{
 			"host_id": hostID, "job_id": jobID,
 			"occurred_at": occurredAt.UTC().Format(time.RFC3339),
-			"state": state, "detail": detail, "text": text,
+			"state":       state, "detail": detail, "text": text,
 		})
 	}
 	writeJSON(w, 200, out)

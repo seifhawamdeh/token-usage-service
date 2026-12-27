@@ -98,7 +98,7 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Printf("dashboard listening on %s (%s)", listener.Addr(), network)
-	if err := http.Serve(listener, mux); err != nil {
+	if err := http.Serve(listener, http.NewCrossOriginProtection().Handler(mux)); err != nil {
 		log.Fatal(err)
 	}
 }

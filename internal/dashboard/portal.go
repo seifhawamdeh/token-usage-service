@@ -174,7 +174,7 @@ func (a *API) SavePrice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, v := range []*float64{p.Input, p.Output, p.CacheRead, p.CacheWrite, p.CacheWrite1h, p.Reasoning} {
-		if v != nil && (math.IsNaN(*v) || *v < 0 || *v >= 1e6) {
+		if v != nil && (math.IsNaN(*v) || *v < 0 || *v > 999999) {
 			writeErr(w, 400, "prices must be between 0 and 999,999 USD per million tokens")
 			return
 		}
